@@ -1,0 +1,41 @@
+# Phase 0 core slice: P0-01 / partial P0-02
+
+This PR implements a synthetic fixture-only runner, not a browser agent.
+The fixture has no sockets, external sites, models, credentials, or arbitrary execution.
+Python 3.12+, stdlib dataclasses/SQLite; no runtime dependencies.
+Dataclasses are a provisional substitute for Pydantic in the core slice; external input schemas will need strict validation at the adapter boundary.
+
+## Run locally
+
+```sh
+python -m venv .venv
+# activate the virtual environment for your OS
+python -m pip install -e '.[test]'
+python -m pytest -q
+uwa run --scenario read-table
+uwa --db demo.sqlite run --scenario approved-form --allow-write --dry-run
+uwa --db demo.sqlite run --scenario approved-form --allow-write
+uwa --db demo.sqlite show RUN_ID
+```
+
+Type APPROVE to permit a single synthetic submission. Dry-run and refusal produce DENIED
+(exit 1) and never submit. Read-table returns a verified state only; payload export is not implemented.
+No browser or external service is contacted. The DB contains only run IDs, state, sequence and UTC timestamp.
+Do not use a shared database for concurrent runners. Store.recover_incomplete is an explicit single-runner
+recovery operation, not automatic CLI recovery.
+
+## Scope and limitations
+
+- Immutable task/proposal contracts and explicit transitions, one fixed action per scenario.
+- Deny-by-default policy; origin, target, observed generation, scenario and payload checks.
+- In-process, single-use approval token bound to proposal digest and expiry. No authenticated identity,
+  durable approval record or concurrent consumption; not production approval.
+- Commit EXECUTING before synthetic side effect; uncertainty stops instead of replay.
+- SQLite state journal only, not full proposal/decision/receipt evidence schema.
+- Cooperative timeout/cancellation before actions; no hard worker-kill deadline and no interruptible
+  approval prompt. One action per run, so no multi-step budget enforcement yet.
+- Synthetic verifier checks fixture data, not independent external server state.
+- No browser, OS isolation, egress filtering, UI, LLM, MCP, scheduling or real-site support.
+- No performance claims. CI/test outcome must be checked separately.
+- Dependency locking, supply-chain verification and repository license remain open.
+- Next: P0-02 durable event/approval contracts, then P0-03 isolated real browser/fixture.
