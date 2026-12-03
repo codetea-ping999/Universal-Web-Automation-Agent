@@ -1,0 +1,62 @@
+"""SQLite audit store. Only controlled event codes; no raw page/model data."""
+from contextlib import closing
+import sqlite3
+from datetime import datetime, timezone
+from .domain import State, TERMINAL, valid_transition
+
+
+class Store:
+    def __init__(self, path: str):
+        self.db = sqlite3.connect(path)
+        self.db.execute("PRAGMA foreign_keys = ON")
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS runs(
+                run_id TEXT PRIMARY KEY, state TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS events(
+                run_id TEXT NOT NULL REFERENCES runs(run_id),
+                seq INTEGER NOT NULL, state TEXT NOT NULL, at TEXT NOT NULL,
+                PRIMARY KEY(run_id, seq));
+        """)
+
+    def close(self):
+        self.db.close()
+
+    def _event(self, run_id: str, state: State):
+        self.db.execute("""
+            INSERT INTO events(run_id, seq, state, at)
+            SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?
+            FROM events WHERE run_id = ?
+        """, (run_id, state.value, datetime.now(timezone.utc).isoformat(), run_id))
+
+    def create(self, run_id: str):
+        with self.db:
+            self.db.execute("INSERT INTO runs VALUES (?, ?)", (run_id, State.CREATED.value))
+            self._event(run_id, State.CREATED)
+
+    def state(self, run_id: str) -> State:
+        row = self.db.execute("SELECT state FROM runs WHERE run_id=?", (run_id,)).fetchone()
+        if row is None:
+            raise KeyError(run_id)
+        return State(row[0])
+
+    def transition(self, run_id: str, new: State):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            old = self.state(run_id)
+            if not valid_transition(old, new):
+                raise ValueError("invalid transition")
+            self.db.execute("UPDATE runs SET state=? WHERE run_id=?", (new.value, run_id))
+            self._event(run_id, new)
+
+    def events(self, run_id: str) -> list[str]:
+        return [row[0] for row in self.db.execute(
+            "SELECT state FROM events WHERE run_id=? ORDER BY seq", (run_id,))]
+
+    def recover_incomplete(self):
+        # Single-runner startup only. Never re-execute an incomplete action.
+        for run_id, raw in self.db.execute("SELECT run_id, state FROM runs").fetchall():
+            state = State(raw)
+            if state not in TERMINAL:
+                self.transition(run_id, State.NEEDS_RECONCILIATION
+                                if state in {State.EXECUTING, State.VERIFYING}
+                                else State.CANCELLED)
