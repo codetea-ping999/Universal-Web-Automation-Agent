@@ -1,0 +1,193 @@
+from dataclasses import replace
+import pytest
+
+from uwa.domain import ActionKind, Mode, Observation, ORIGIN, Proposal, State, TaskSpec, valid_transition
+from uwa.fixture import Fixture
+from uwa.policy import Approval, Decision, Policy
+from uwa.runner import run
+from uwa.storage import Store
+
+
+@pytest.fixture
+def store():
+    s = Store(":memory:")
+    yield s
+    s.close()
+
+
+def write_spec():
+    return TaskSpec("approved-form", Mode.APPROVED_WRITE)
+
+
+def write_proposal():
+    return Proposal("run", "step-1", ActionKind.SUBMIT, ORIGIN, 1, "submit", "demo")
+
+
+def obs():
+    return Observation(ORIGIN, 1, ("submit",))
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"scenario": "unknown"}, {"mode": "read_only"}, {"max_actions": 0},
+    {"max_actions": 31}, {"max_seconds": 121}, {"max_seconds": True},
+])
+def test_invalid_task(kwargs):
+    args = {"scenario": "read-table"} | kwargs
+    with pytest.raises(ValueError):
+        TaskSpec(**args)
+
+
+def test_unknown_action():
+    with pytest.raises(ValueError):
+        replace(write_proposal(), kind="eval")
+
+
+@pytest.mark.parametrize("change", [
+    {"origin": "https://example.org"}, {"run_id": "another"},
+    {"generation": 2}, {"target": "other"}, {"value": "other"},
+    {"kind": ActionKind.EXTRACT},
+])
+def test_policy_rejects_untrusted_proposals(change):
+    p = replace(write_proposal(), **change)
+    assert Policy().decide(write_spec(), "run", obs(), p, 0) == Decision.DENY
+
+
+def test_ambiguous_target():
+    assert Policy().decide(write_spec(), "run", Observation(ORIGIN, 1, ("submit", "submit")),
+                           write_proposal(), 0) == Decision.DENY
+
+
+def test_approval_required_and_single_use():
+    policy = Policy()
+    p = write_proposal()
+    assert policy.decide(write_spec(), "run", obs(), p, 0) == Decision.APPROVAL_REQUIRED
+    a = policy.issue(p, 0)
+    assert policy.decide(write_spec(), "run", obs(), p, 1, a) == Decision.ALLOW
+    assert policy.decide(write_spec(), "run", obs(), p, 2, a) == Decision.DENY
+
+
+def test_expired_approval():
+    policy = Policy()
+    p = write_proposal()
+    a = policy.issue(p, 0, ttl=1)
+    assert policy.decide(write_spec(), "run", obs(), p, 1, a) == Decision.DENY
+
+
+def test_forged_approval():
+    p = write_proposal()
+    a = Approval(p.digest(), 100, "fake")
+    assert Policy().decide(write_spec(), "run", obs(), p, 1, a) == Decision.DENY
+
+
+def test_changed_action_invalidates_approval():
+    policy = Policy()
+    p = write_proposal()
+    a = policy.issue(p, 0)
+    assert policy.decide(write_spec(), "run", obs(), replace(p, action_id="step-2"), 1, a) == Decision.DENY
+
+
+def test_read_only_cannot_submit_even_with_approval():
+    policy = Policy()
+    p = write_proposal()
+    a = policy.issue(p, 0)
+    assert policy.decide(TaskSpec("approved-form"), "run", obs(), p, 1, a) == Decision.DENY
+
+
+def test_read_table_success(store):
+    rid = run(store, TaskSpec("read-table"))
+    assert store.state(rid) == State.SUCCEEDED
+    assert store.events(rid) == [
+        "CREATED", "OBSERVING", "PLANNING", "POLICY_CHECK",
+        "EXECUTING", "VERIFYING", "SUCCEEDED"
+    ]
+
+
+@pytest.mark.parametrize("dry_run,confirm", [
+    (True, lambda p: True), (False, None), (False, lambda p: False),
+    (False, lambda p: "yes"),
+])
+def test_no_write_without_explicit_approval(store, dry_run, confirm):
+    fixture = Fixture(write_spec())
+    rid = run(store, write_spec(), fixture=fixture, dry_run=dry_run, confirm=confirm)
+    assert store.state(rid) == State.DENIED
+    assert fixture.submissions == []
+    assert "EXECUTING" not in store.events(rid)
+
+
+def test_approved_submission_once(store):
+    fixture = Fixture(write_spec())
+    rid = run(store, write_spec(), fixture=fixture, confirm=lambda p: True)
+    assert store.state(rid) == State.SUCCEEDED
+    assert fixture.submissions == ["demo"]
+    assert store.events(rid).count("EXECUTING") == 1
+
+
+def test_stale_after_confirmation(store):
+    fixture = Fixture(write_spec())
+    def confirm(p):
+        fixture.generation += 1
+        return True
+    rid = run(store, write_spec(), fixture=fixture, confirm=confirm)
+    assert store.state(rid) == State.DENIED
+    assert fixture.submissions == []
+
+
+def test_uncertain_write_never_retried(store):
+    class LostReceipt(Fixture):
+        def execute(self, p):
+            super().execute(p)
+            raise ConnectionError("canary-secret")
+    fixture = LostReceipt(write_spec())
+    rid = run(store, write_spec(), fixture=fixture, confirm=lambda p: True)
+    assert store.state(rid) == State.NEEDS_RECONCILIATION
+    assert fixture.submissions == ["demo"]
+    assert "canary-secret" not in str(store.db.execute("SELECT * FROM events").fetchall())
+
+
+def test_verification_mismatch(store):
+    spec = TaskSpec("read-table")
+    fixture = Fixture(spec)
+    fixture.rows = (("incorrect",),)
+    rid = run(store, spec, fixture=fixture)
+    assert store.state(rid) == State.NEEDS_RECONCILIATION
+
+
+def test_cancellation_before_action(store):
+    fixture = Fixture(write_spec())
+    rid = run(store, write_spec(), fixture=fixture, cancelled=lambda: True)
+    assert store.state(rid) == State.CANCELLED
+    assert fixture.submissions == []
+
+
+def test_timeout_before_action(store):
+    spec = TaskSpec("read-table", max_seconds=1)
+    times = iter([0, 2])
+    rid = run(store, spec, clock=lambda: next(times))
+    assert store.state(rid) == State.EXPIRED
+
+
+def test_terminal_state_is_immutable(store):
+    rid = run(store, TaskSpec("read-table"))
+    with pytest.raises(ValueError):
+        store.transition(rid, State.OBSERVING)
+    assert store.state(rid) == State.SUCCEEDED
+    assert not valid_transition(State.EXECUTING, State.CANCELLED)
+
+
+def test_recovery_of_inflight_run(tmp_path):
+    path = str(tmp_path / "audit.sqlite")
+    s = Store(path)
+    s.create("interrupted")
+    for state in (State.OBSERVING, State.PLANNING, State.POLICY_CHECK, State.EXECUTING):
+        s.transition("interrupted", state)
+    s.create("not-started")
+    s.close()
+    s = Store(path)
+    try:
+        s.recover_incomplete()
+        assert s.state("interrupted") == State.NEEDS_RECONCILIATION
+        assert s.state("not-started") == State.CANCELLED
+        s.recover_incomplete()
+        assert s.events("interrupted").count("NEEDS_RECONCILIATION") == 1
+    finally:
+        s.close()
