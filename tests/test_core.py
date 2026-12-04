@@ -162,6 +162,10 @@ def test_approved_submission_once(store):
     assert store.events(rid).count("EXECUTING") == 1
     row = store.db.execute("SELECT run_id, digest, consumed_at FROM approvals").fetchone()
     assert row[0] == rid and row[1] and row[2] is not None
+    receipt = store.db.execute("SELECT action_id, kind, started_at, completed_at FROM action_receipts WHERE run_id=?", (rid,)).fetchone()
+    assert receipt[0:2] == ("step-1", "submit")
+    assert receipt[2] and receipt[3]
+    assert "demo" not in repr(receipt)
 
 
 def test_persisted_approval_consumed_once_across_connections(tmp_path):
@@ -207,6 +211,18 @@ def test_uncertain_write_never_retried(store):
     assert store.state(rid) == State.NEEDS_RECONCILIATION
     assert fixture.submissions == ["demo"]
     assert "canary-secret" not in str(store.db.execute("SELECT * FROM events").fetchall())
+    assert store.db.execute("SELECT completed_at FROM action_receipts WHERE run_id=?", (rid,)).fetchone() == (None,)
+    assert "canary-secret" not in repr(store.db.execute("SELECT * FROM action_receipts").fetchall())
+
+
+def test_failed_intent_write_prevents_execution(store, monkeypatch):
+    fixture = Fixture(write_spec())
+    def fail(_proposal):
+        raise OSError("storage unavailable")
+    monkeypatch.setattr(store, "start_action", fail)
+    rid = run(store, write_spec(), fixture=fixture, confirm=lambda p: True)
+    assert fixture.submissions == []
+    assert store.state(rid) == State.FAILED
 
 
 def test_verification_mismatch(store):

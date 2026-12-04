@@ -19,6 +19,11 @@ class Store:
             CREATE TABLE IF NOT EXISTS approvals(
                 nonce TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(run_id),
                 digest TEXT NOT NULL, expires_at REAL NOT NULL, consumed_at REAL);
+            CREATE TABLE IF NOT EXISTS action_receipts(
+                run_id TEXT NOT NULL REFERENCES runs(run_id), action_id TEXT NOT NULL,
+                proposal_digest TEXT NOT NULL, kind TEXT NOT NULL,
+                started_at TEXT NOT NULL, completed_at TEXT,
+                PRIMARY KEY(run_id, action_id));
         """)
 
     def close(self):
@@ -74,6 +79,36 @@ class Store:
                   AND consumed_at IS NULL AND expires_at>?
             """, (now, approval.nonce, run_id, approval.digest, approval.expires_at, now))
             return cursor.rowcount == 1
+
+    def start_action(self, proposal):
+        """Atomically persist the action intent and its EXECUTING transition."""
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.state(proposal.run_id) != State.POLICY_CHECK:
+                raise ValueError("run is not ready to execute")
+            self.db.execute("INSERT INTO action_receipts VALUES (?, ?, ?, ?, ?, NULL)", (
+                proposal.run_id, proposal.action_id, proposal.digest(), proposal.kind.value,
+                datetime.now(timezone.utc).isoformat()))
+            self.db.execute("UPDATE runs SET state=? WHERE run_id=?",
+                            (State.EXECUTING.value, proposal.run_id))
+            self._event(proposal.run_id, State.EXECUTING)
+
+    def complete_action(self, proposal):
+        """Record a returned action and transition to verification atomically."""
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.state(proposal.run_id) != State.EXECUTING:
+                raise ValueError("run is not executing")
+            cursor = self.db.execute("""
+                UPDATE action_receipts SET completed_at=? WHERE run_id=? AND action_id=?
+                  AND proposal_digest=? AND completed_at IS NULL
+            """, (datetime.now(timezone.utc).isoformat(), proposal.run_id,
+                  proposal.action_id, proposal.digest()))
+            if cursor.rowcount != 1:
+                raise ValueError("action intent missing or already completed")
+            self.db.execute("UPDATE runs SET state=? WHERE run_id=?",
+                            (State.VERIFYING.value, proposal.run_id))
+            self._event(proposal.run_id, State.VERIFYING)
 
     def recover_incomplete(self):
         # Single-runner startup only. Never re-execute an incomplete action.

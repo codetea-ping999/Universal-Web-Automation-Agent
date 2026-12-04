@@ -24,7 +24,8 @@ A policy denial or refusal reports DENIED (exit 1). Run the command again withou
 `--dry-run` to review and approve a fresh proposal. Read-table returns a verified state only;
 payload export is not implemented.
 No browser or external service is contacted. The DB contains run IDs, state, sequence, timestamps,
-and approval nonce, proposal digest, expiry and consumption time. It does not store the proposal value.
+approval nonce, proposal digest, expiry and consumption time, and action intent and return timestamps.
+It does not store the proposal value or raw result.
 Do not use a shared database for concurrent runners. Store.recover_incomplete is an explicit single-runner
 recovery operation, not automatic CLI recovery.
 
@@ -35,8 +36,10 @@ recovery operation, not automatic CLI recovery.
 - Approval is persisted and atomically consumed once, bound to the run and proposal digest. Expiry uses
   system wall time and requires a trustworthy clock. There is no authenticated identity or restartable
   approval flow; recovery cancels waiting runs. This is not production approval.
-- Commit EXECUTING before synthetic side effect; uncertainty stops instead of replay.
-- SQLite state journal only, not full proposal/decision/receipt evidence schema.
+- Atomically commit the action digest and EXECUTING state before the synthetic side effect. Record the
+  action's return before verification. A missing return record means unknown outcome, never automatic retry;
+  a return record is not proof of an external effect.
+- SQLite state journal and minimal action records, not the full proposal/decision/receipt evidence schema.
 - Cooperative timeout/cancellation before actions; no hard worker-kill deadline and no interruptible
   approval prompt. One action per run, so no multi-step budget enforcement yet.
 - Synthetic verifier checks fixture data, not independent external server state.

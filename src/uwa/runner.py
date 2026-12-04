@@ -63,11 +63,10 @@ def run(store: Store, spec: TaskSpec, *, dry_run: bool = False,
             return run_id
         if expired_or_cancelled():
             return run_id
-        # Exactly one action in these scenarios; no retries. Intent is committed
-        # before execute. This is not a durable browser receipt protocol yet.
-        step(State.EXECUTING)
+        # Commit intent before execution; an absent receipt is never retried.
+        store.start_action(proposal)
         result = fixture.execute(proposal)
-        step(State.VERIFYING)
+        store.complete_action(proposal)
         verified = verify(fixture, proposal, result)
         step(State.SUCCEEDED if verified else State.NEEDS_RECONCILIATION)
     except Exception:
