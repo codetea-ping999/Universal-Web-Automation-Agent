@@ -34,6 +34,20 @@ It does not store the proposal value or raw result.
 Do not use a shared database for concurrent runners. Store.recover_incomplete is an explicit single-runner
 recovery operation, not automatic CLI recovery.
 
+## Network isolation probe
+
+With Docker running, the following probe starts a fixture on loopback inside a networkless
+container, reads it, and checks that a TCP connection to `1.1.1.1:443` fails:
+
+```sh
+docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+  -v "$PWD/scripts/network_isolation_probe.py:/probe.py:ro" python:3.11-slim python /probe.py
+```
+
+It exits nonzero if either check fails. The probe tests one outbound address and no browser;
+it does not establish the Phase 0 browser isolation or redirect/popup/iframe gates. Use a
+trusted, pinned image in a reproducible deployment and keep Docker's own security controls enabled.
+
 ## Scope and limitations
 
 - Immutable task/proposal contracts and explicit transitions, one fixed action per scenario.
