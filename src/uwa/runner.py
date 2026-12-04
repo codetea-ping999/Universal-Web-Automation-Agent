@@ -2,14 +2,14 @@
 from time import monotonic
 from uuid import uuid4
 
-from .domain import State, TaskSpec
+from .domain import State, TaskSpec, TERMINAL
 from .fixture import Fixture, plan, verify
 from .policy import Decision, Policy
 from .storage import Store
 
 
 def run(store: Store, spec: TaskSpec, *, dry_run: bool = False,
-        confirm=None, clock=monotonic, fixture=None, cancelled=lambda: False):
+        confirm=None, preview=None, clock=monotonic, fixture=None, cancelled=lambda: False):
     run_id = uuid4().hex
     store.create(run_id)
     deadline = clock() + spec.max_seconds
@@ -39,9 +39,17 @@ def run(store: Store, spec: TaskSpec, *, dry_run: bool = False,
         if expired_or_cancelled():
             return run_id
         decision = policy.decide(spec, run_id, obs, proposal, clock())
+        if dry_run:
+            if decision == Decision.DENY:
+                step(State.DENIED)
+            elif not expired_or_cancelled():
+                if preview is not None:
+                    preview(proposal, decision)
+                step(State.PREVIEWED)
+            return run_id
         if decision == Decision.APPROVAL_REQUIRED:
             step(State.WAITING_APPROVAL)
-            if dry_run or confirm is None or confirm(proposal) is not True:
+            if confirm is None or confirm(proposal) is not True:
                 step(State.DENIED)
                 return run_id
             if expired_or_cancelled():
@@ -49,7 +57,7 @@ def run(store: Store, spec: TaskSpec, *, dry_run: bool = False,
             approval = policy.issue(proposal, clock())
             step(State.POLICY_CHECK)
             decision = policy.decide(spec, run_id, fixture.observe(), proposal, clock(), approval)
-        if decision != Decision.ALLOW or dry_run:
+        if decision != Decision.ALLOW:
             step(State.DENIED)
             return run_id
         if expired_or_cancelled():
@@ -65,6 +73,6 @@ def run(store: Store, spec: TaskSpec, *, dry_run: bool = False,
         state = store.state(run_id)
         if state in {State.EXECUTING, State.VERIFYING}:
             step(State.NEEDS_RECONCILIATION)
-        elif state not in {State.DENIED, State.CANCELLED, State.EXPIRED, State.SUCCEEDED}:
+        elif state not in TERMINAL:
             step(State.FAILED)
     return run_id

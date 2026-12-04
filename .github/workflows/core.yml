@@ -20,8 +20,4 @@ jobs:
       - run: python -m compileall -q src
       - run: python -m pytest -q
       - run: uwa run --scenario read-table
-      - run: |
-          set +e
-          uwa run --scenario approved-form --allow-write --dry-run
-          status=$?
-          test "$status" -eq 1
+      - run: uwa run --scenario approved-form --allow-write --dry-run

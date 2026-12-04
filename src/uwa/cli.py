@@ -1,7 +1,7 @@
 """Local CLI for fixture-only execution."""
 import argparse
 import json
-from .domain import Mode, State, TaskSpec
+from .domain import ActionKind, Mode, State, TaskSpec
 from .runner import run
 from .storage import Store
 
@@ -19,6 +19,7 @@ def main():
     show.add_argument("run_id")
     args = parser.parse_args()
     store = Store(args.db)
+    preview_data = {}
     try:
         if args.command == "run":
             spec = TaskSpec(args.scenario, Mode.APPROVED_WRITE if args.allow_write else Mode.READ_ONLY)
@@ -28,15 +29,34 @@ def main():
                     return input("Type APPROVE to submit: ") == "APPROVE"
                 except EOFError:
                     return False
-            run_id = run(store, spec, dry_run=args.dry_run, confirm=confirm)
+
+            def preview(proposal, decision):
+                preview_data.update(
+                    action_id=proposal.action_id,
+                    action=proposal.kind.value,
+                    origin=proposal.origin,
+                    target=proposal.target,
+                    value=proposal.value,
+                    policy=decision.value,
+                    expected_effect=(
+                        "Record one synthetic submission"
+                        if proposal.kind == ActionKind.SUBMIT
+                        else "Read rows from the synthetic table"
+                    ),
+                )
+
+            run_id = run(store, spec, dry_run=args.dry_run, confirm=confirm, preview=preview)
         else:
             run_id = args.run_id
         try:
             state = store.state(run_id)
         except KeyError:
             parser.error("unknown run ID")
-        print(json.dumps({"run_id": run_id, "state": state.value, "events": store.events(run_id)}))
-        return 0 if state == State.SUCCEEDED else 1
+        result = {"run_id": run_id, "state": state.value, "events": store.events(run_id)}
+        if state == State.PREVIEWED and preview_data:
+            result["preview"] = preview_data
+        print(json.dumps(result))
+        return 0 if state in {State.SUCCEEDED, State.PREVIEWED} else 1
     finally:
         store.close()
 

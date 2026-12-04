@@ -1,6 +1,9 @@
 from dataclasses import replace
+import json
+import sys
 import pytest
 
+from uwa.cli import main
 from uwa.domain import ActionKind, Mode, Observation, ORIGIN, Proposal, State, TaskSpec, valid_transition
 from uwa.fixture import Fixture
 from uwa.policy import Approval, Decision, Policy
@@ -102,16 +105,53 @@ def test_read_table_success(store):
     ]
 
 
-@pytest.mark.parametrize("dry_run,confirm", [
-    (True, lambda p: True), (False, None), (False, lambda p: False),
-    (False, lambda p: "yes"),
-])
-def test_no_write_without_explicit_approval(store, dry_run, confirm):
+@pytest.mark.parametrize("confirm", [None, lambda p: False, lambda p: "yes"])
+def test_no_write_without_explicit_approval(store, confirm):
     fixture = Fixture(write_spec())
-    rid = run(store, write_spec(), fixture=fixture, dry_run=dry_run, confirm=confirm)
+    rid = run(store, write_spec(), fixture=fixture, confirm=confirm)
     assert store.state(rid) == State.DENIED
     assert fixture.submissions == []
     assert "EXECUTING" not in store.events(rid)
+
+
+def test_dry_run_previews_without_confirmation_or_execution(store):
+    class PreviewOnlyFixture(Fixture):
+        def execute(self, proposal):
+            pytest.fail("dry-run called execute")
+
+    def confirm(proposal):
+        pytest.fail("dry-run requested confirmation")
+
+    previews = []
+    spec = write_spec()
+    rid = run(store, spec, fixture=PreviewOnlyFixture(spec), dry_run=True,
+              confirm=confirm, preview=lambda p, decision: previews.append((p, decision)))
+    assert previews == [(replace(write_proposal(), run_id=rid), Decision.APPROVAL_REQUIRED)]
+    assert store.events(rid) == ["CREATED", "OBSERVING", "PLANNING", "POLICY_CHECK", "PREVIEWED"]
+    store.recover_incomplete()
+    assert store.state(rid) == State.PREVIEWED
+
+
+def test_dry_run_keeps_policy_denial(store):
+    def preview(proposal, decision):
+        pytest.fail("dry-run displayed a denied proposal")
+
+    rid = run(store, TaskSpec("approved-form"), dry_run=True, preview=preview)
+    assert store.state(rid) == State.DENIED
+
+
+def test_cli_dry_run_prints_proposal(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", [
+        "uwa", "run", "--scenario", "approved-form", "--allow-write", "--dry-run",
+    ])
+    assert main() == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["state"] == "PREVIEWED"
+    assert result["preview"] == {
+        "action_id": "step-1", "action": "submit", "origin": ORIGIN,
+        "target": "submit", "value": "demo", "policy": "approval_required",
+        "expected_effect": "Record one synthetic submission",
+    }
 
 
 def test_approved_submission_once(store):

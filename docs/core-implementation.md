@@ -18,8 +18,11 @@ uwa --db demo.sqlite run --scenario approved-form --allow-write
 uwa --db demo.sqlite show RUN_ID
 ```
 
-Type APPROVE to permit a single synthetic submission. Dry-run and refusal produce DENIED
-(exit 1) and never submit. Read-table returns a verified state only; payload export is not implemented.
+Type APPROVE to permit a single synthetic submission. Dry-run prints the policy-checked proposal
+and its expected effect as JSON, then reports PREVIEWED (exit 0) without prompting or executing.
+A policy denial or refusal reports DENIED (exit 1). Run the command again without
+`--dry-run` to review and approve a fresh proposal. Read-table returns a verified state only;
+payload export is not implemented.
 No browser or external service is contacted. The DB contains only run IDs, state, sequence and UTC timestamp.
 Do not use a shared database for concurrent runners. Store.recover_incomplete is an explicit single-runner
 recovery operation, not automatic CLI recovery.
