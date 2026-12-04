@@ -48,6 +48,14 @@ It exits nonzero if either check fails. The probe tests one outbound address and
 it does not establish the Phase 0 browser isolation or redirect/popup/iframe gates. Use a
 trusted, pinned image in a reproducible deployment and keep Docker's own security controls enabled.
 
+On 2026-12-05, an exploratory Docker Desktop Linux arm64 image based on `python:3.11-slim`
+with Debian Chromium 156 was tested with `--network none`, all capabilities dropped and
+`no-new-privileges`, as a non-root user. Chromium failed with `No usable sandbox`; a separate
+`unshare -Ur true` also failed with `Operation not permitted` under the default container
+security profile. This environment has not passed the browser gate. A suitable isolation
+configuration must be established and tested without disabling Chromium's sandbox; no browser
+adapter should run merely because the network probe passes.
+
 ## Scope and limitations
 
 - Immutable task/proposal contracts and explicit transitions, one fixed action per scenario.
