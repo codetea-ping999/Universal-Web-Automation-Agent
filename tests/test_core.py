@@ -160,6 +160,31 @@ def test_approved_submission_once(store):
     assert store.state(rid) == State.SUCCEEDED
     assert fixture.submissions == ["demo"]
     assert store.events(rid).count("EXECUTING") == 1
+    row = store.db.execute("SELECT run_id, digest, consumed_at FROM approvals").fetchone()
+    assert row[0] == rid and row[1] and row[2] is not None
+
+
+def test_persisted_approval_consumed_once_across_connections(tmp_path):
+    path = str(tmp_path / "audit.sqlite")
+    first = Store(path)
+    first.create("run")
+    for state in (State.OBSERVING, State.PLANNING, State.POLICY_CHECK, State.WAITING_APPROVAL):
+        first.transition("run", state)
+    proposal = write_proposal()
+    approval = Policy(first).issue(proposal, 100)
+    first.transition("run", State.POLICY_CHECK)
+    first.close()
+    one, two = Store(path), Store(path)
+    try:
+        assert Policy(one).decide(write_spec(), "run", obs(), proposal, 101,
+                                  replace(approval, nonce="forged")) == Decision.DENY
+        assert Policy(one).decide(write_spec(), "run", obs(), proposal, 160, approval) == Decision.DENY
+        assert Policy(one).decide(write_spec(), "run", obs(), proposal, 101, approval) == Decision.ALLOW
+        assert Policy(two).decide(write_spec(), "run", obs(), proposal, 102, approval) == Decision.DENY
+        assert two.db.execute("SELECT consumed_at FROM approvals").fetchone()[0] == 101
+    finally:
+        one.close()
+        two.close()
 
 
 def test_stale_after_confirmation(store):

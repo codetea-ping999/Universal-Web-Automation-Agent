@@ -21,14 +21,18 @@ class Approval:
 
 
 class Policy:
-    def __init__(self):
+    def __init__(self, store=None):
         self._issued: dict[str, Approval] = {}
+        self._store = store
 
     def issue(self, proposal: Proposal, now: float, ttl: float = 60) -> Approval:
-        if not isfinite(now) or not isfinite(ttl) or not 0 < ttl <= 60:
+        if not isfinite(now) or not isfinite(ttl) or not 0 < ttl <= 60 or not isfinite(now + ttl):
             raise ValueError("invalid approval lifetime")
         approval = Approval(proposal.digest(), now + ttl, token_hex(16))
-        self._issued[approval.nonce] = approval
+        if self._store is None:
+            self._issued[approval.nonce] = approval
+        else:
+            self._store.issue_approval(proposal.run_id, approval)
         return approval
 
     def decide(self, spec: TaskSpec, run_id: str, obs: Observation,
@@ -46,9 +50,13 @@ class Policy:
             return Decision.DENY
         if approval is None:
             return Decision.APPROVAL_REQUIRED
-        if (self._issued.get(approval.nonce) != approval
-                or approval.digest != p.digest() or now >= approval.expires_at):
+        if approval.digest != p.digest() or now >= approval.expires_at:
             return Decision.DENY
-        # Runner is single-threaded; consume before permitting side effect.
-        del self._issued[approval.nonce]
+        if self._store is not None:
+            if not self._store.consume_approval(run_id, approval, now):
+                return Decision.DENY
+        else:
+            if self._issued.get(approval.nonce) != approval:
+                return Decision.DENY
+            del self._issued[approval.nonce]
         return Decision.ALLOW

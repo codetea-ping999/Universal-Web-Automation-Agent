@@ -23,7 +23,8 @@ and its expected effect as JSON, then reports PREVIEWED (exit 0) without prompti
 A policy denial or refusal reports DENIED (exit 1). Run the command again without
 `--dry-run` to review and approve a fresh proposal. Read-table returns a verified state only;
 payload export is not implemented.
-No browser or external service is contacted. The DB contains only run IDs, state, sequence and UTC timestamp.
+No browser or external service is contacted. The DB contains run IDs, state, sequence, timestamps,
+and approval nonce, proposal digest, expiry and consumption time. It does not store the proposal value.
 Do not use a shared database for concurrent runners. Store.recover_incomplete is an explicit single-runner
 recovery operation, not automatic CLI recovery.
 
@@ -31,8 +32,9 @@ recovery operation, not automatic CLI recovery.
 
 - Immutable task/proposal contracts and explicit transitions, one fixed action per scenario.
 - Deny-by-default policy; origin, target, observed generation, scenario and payload checks.
-- In-process, single-use approval token bound to proposal digest and expiry. No authenticated identity,
-  durable approval record or concurrent consumption; not production approval.
+- Approval is persisted and atomically consumed once, bound to the run and proposal digest. Expiry uses
+  system wall time and requires a trustworthy clock. There is no authenticated identity or restartable
+  approval flow; recovery cancels waiting runs. This is not production approval.
 - Commit EXECUTING before synthetic side effect; uncertainty stops instead of replay.
 - SQLite state journal only, not full proposal/decision/receipt evidence schema.
 - Cooperative timeout/cancellation before actions; no hard worker-kill deadline and no interruptible
@@ -41,4 +43,4 @@ recovery operation, not automatic CLI recovery.
 - No browser, OS isolation, egress filtering, UI, LLM, MCP, scheduling or real-site support.
 - No performance claims. CI/test outcome must be checked separately.
 - Dependency locking, supply-chain verification and repository license remain open.
-- Next: P0-02 durable event/approval contracts, then P0-03 isolated real browser/fixture.
+- Next: complete P0-02 proposal, decision and receipt evidence contracts, then P0-03 isolated real browser/fixture.

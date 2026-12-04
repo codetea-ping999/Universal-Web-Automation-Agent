@@ -16,6 +16,9 @@ class Store:
                 run_id TEXT NOT NULL REFERENCES runs(run_id),
                 seq INTEGER NOT NULL, state TEXT NOT NULL, at TEXT NOT NULL,
                 PRIMARY KEY(run_id, seq));
+            CREATE TABLE IF NOT EXISTS approvals(
+                nonce TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(run_id),
+                digest TEXT NOT NULL, expires_at REAL NOT NULL, consumed_at REAL);
         """)
 
     def close(self):
@@ -51,6 +54,26 @@ class Store:
     def events(self, run_id: str) -> list[str]:
         return [row[0] for row in self.db.execute(
             "SELECT state FROM events WHERE run_id=? ORDER BY seq", (run_id,))]
+
+    def issue_approval(self, run_id, approval):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.state(run_id) != State.WAITING_APPROVAL:
+                raise ValueError("run is not waiting for approval")
+            self.db.execute("INSERT INTO approvals VALUES (?, ?, ?, ?, NULL)",
+                            (approval.nonce, run_id, approval.digest, approval.expires_at))
+
+    def consume_approval(self, run_id, approval, now):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.state(run_id) != State.POLICY_CHECK:
+                return False
+            cursor = self.db.execute("""
+                UPDATE approvals SET consumed_at=?
+                WHERE nonce=? AND run_id=? AND digest=? AND expires_at=?
+                  AND consumed_at IS NULL AND expires_at>?
+            """, (now, approval.nonce, run_id, approval.digest, approval.expires_at, now))
+            return cursor.rowcount == 1
 
     def recover_incomplete(self):
         # Single-runner startup only. Never re-execute an incomplete action.

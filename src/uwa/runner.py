@@ -1,5 +1,5 @@
 """Single-process fixture runner. Fail closed on unexpected outcomes."""
-from time import monotonic
+from time import monotonic, time
 from uuid import uuid4
 
 from .domain import State, TaskSpec, TERMINAL
@@ -9,12 +9,13 @@ from .storage import Store
 
 
 def run(store: Store, spec: TaskSpec, *, dry_run: bool = False,
-        confirm=None, preview=None, clock=monotonic, fixture=None, cancelled=lambda: False):
+        confirm=None, preview=None, clock=monotonic, approval_clock=time,
+        fixture=None, cancelled=lambda: False):
     run_id = uuid4().hex
     store.create(run_id)
     deadline = clock() + spec.max_seconds
     fixture = fixture if fixture is not None else Fixture(spec)
-    policy = Policy()
+    policy = Policy(store)
 
     def step(state):
         store.transition(run_id, state)
@@ -54,9 +55,9 @@ def run(store: Store, spec: TaskSpec, *, dry_run: bool = False,
                 return run_id
             if expired_or_cancelled():
                 return run_id
-            approval = policy.issue(proposal, clock())
+            approval = policy.issue(proposal, approval_clock())
             step(State.POLICY_CHECK)
-            decision = policy.decide(spec, run_id, fixture.observe(), proposal, clock(), approval)
+            decision = policy.decide(spec, run_id, fixture.observe(), proposal, approval_clock(), approval)
         if decision != Decision.ALLOW:
             step(State.DENIED)
             return run_id
