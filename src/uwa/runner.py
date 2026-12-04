@@ -40,6 +40,7 @@ def run(store: Store, spec: TaskSpec, *, dry_run: bool = False,
         if expired_or_cancelled():
             return run_id
         decision = policy.decide(spec, run_id, obs, proposal, clock())
+        store.record_decision(proposal, decision)
         if dry_run:
             if decision == Decision.DENY:
                 step(State.DENIED)
@@ -58,6 +59,7 @@ def run(store: Store, spec: TaskSpec, *, dry_run: bool = False,
             approval = policy.issue(proposal, approval_clock())
             step(State.POLICY_CHECK)
             decision = policy.decide(spec, run_id, fixture.observe(), proposal, approval_clock(), approval)
+            store.record_decision(proposal, decision)
         if decision != Decision.ALLOW:
             step(State.DENIED)
             return run_id

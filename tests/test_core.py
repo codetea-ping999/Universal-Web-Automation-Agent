@@ -169,6 +169,7 @@ def test_cli_show_displays_only_requested_run_action(tmp_path, monkeypatch, caps
     assert shown["actions"][0]["kind"] == "submit"
     assert shown["actions"][0]["status"] == "returned"
     assert shown["actions"][0]["returned_at"]
+    assert [item["outcome"] for item in shown["decisions"]] == ["approval_required", "allow"]
     assert other not in raw and "demo" not in raw and "digest" not in raw and "nonce" not in raw
 
 
@@ -217,6 +218,33 @@ def test_stale_after_confirmation(store):
     rid = run(store, write_spec(), fixture=fixture, confirm=confirm)
     assert store.state(rid) == State.DENIED
     assert fixture.submissions == []
+    assert [d["outcome"] for d in store.decisions(rid)] == ["approval_required", "deny"]
+
+
+def test_decision_record_failure_stops_before_execution(store, monkeypatch):
+    fixture = Fixture(write_spec())
+    def fail(*_args):
+        raise OSError("storage unavailable")
+    monkeypatch.setattr(store, "record_decision", fail)
+    rid = run(store, write_spec(), fixture=fixture, confirm=lambda p: True)
+    assert fixture.submissions == []
+    assert store.state(rid) == State.FAILED
+
+
+def test_action_requires_matching_recorded_allow(store):
+    store.create("run")
+    for state in (State.OBSERVING, State.PLANNING, State.POLICY_CHECK):
+        store.transition("run", state)
+    proposal = write_proposal()
+    with pytest.raises(ValueError):
+        store.start_action(proposal)
+    store.record_decision(proposal, Decision.DENY)
+    with pytest.raises(ValueError):
+        store.start_action(proposal)
+    store.record_decision(proposal, Decision.ALLOW)
+    with pytest.raises(ValueError):
+        store.start_action(replace(proposal, value="changed"))
+    assert store.state("run") == State.POLICY_CHECK
 
 
 def test_uncertain_write_never_retried(store):

@@ -24,6 +24,11 @@ class Store:
                 proposal_digest TEXT NOT NULL, kind TEXT NOT NULL,
                 started_at TEXT NOT NULL, completed_at TEXT,
                 PRIMARY KEY(run_id, action_id));
+            CREATE TABLE IF NOT EXISTS policy_decisions(
+                run_id TEXT NOT NULL REFERENCES runs(run_id), seq INTEGER NOT NULL,
+                action_id TEXT NOT NULL, proposal_digest TEXT NOT NULL,
+                outcome TEXT NOT NULL, at TEXT NOT NULL,
+                PRIMARY KEY(run_id, seq));
         """)
 
     def close(self):
@@ -70,6 +75,27 @@ class Store:
                      status="returned" if completed_at else "outcome_unknown")
                 for action_id, kind, started_at, completed_at in rows]
 
+    def record_decision(self, proposal, decision):
+        from .policy import Decision
+        if not isinstance(decision, Decision):
+            raise ValueError("invalid policy decision")
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.state(proposal.run_id) != State.POLICY_CHECK:
+                raise ValueError("run is not in policy check")
+            self.db.execute("""
+                INSERT INTO policy_decisions(run_id, seq, action_id, proposal_digest, outcome, at)
+                SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?
+                FROM policy_decisions WHERE run_id=?
+            """, (proposal.run_id, proposal.action_id, proposal.digest(), decision.value,
+                  datetime.now(timezone.utc).isoformat(), proposal.run_id))
+
+    def decisions(self, run_id: str) -> list[dict]:
+        return [dict(action_id=action_id, outcome=outcome, at=at)
+                for action_id, outcome, at in self.db.execute(
+                    "SELECT action_id, outcome, at FROM policy_decisions WHERE run_id=? ORDER BY seq",
+                    (run_id,))]
+
     def issue_approval(self, run_id, approval):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
@@ -96,6 +122,12 @@ class Store:
             self.db.execute("BEGIN IMMEDIATE")
             if self.state(proposal.run_id) != State.POLICY_CHECK:
                 raise ValueError("run is not ready to execute")
+            latest = self.db.execute("""
+                SELECT action_id, proposal_digest, outcome FROM policy_decisions
+                WHERE run_id=? ORDER BY seq DESC LIMIT 1
+            """, (proposal.run_id,)).fetchone()
+            if latest != (proposal.action_id, proposal.digest(), "allow"):
+                raise ValueError("no matching allow decision")
             self.db.execute("INSERT INTO action_receipts VALUES (?, ?, ?, ?, ?, NULL)", (
                 proposal.run_id, proposal.action_id, proposal.digest(), proposal.kind.value,
                 datetime.now(timezone.utc).isoformat()))
