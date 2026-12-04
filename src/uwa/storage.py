@@ -60,6 +60,16 @@ class Store:
         return [row[0] for row in self.db.execute(
             "SELECT state FROM events WHERE run_id=? ORDER BY seq", (run_id,))]
 
+    def actions(self, run_id: str) -> list[dict]:
+        rows = self.db.execute("""
+            SELECT action_id, kind, started_at, completed_at FROM action_receipts
+            WHERE run_id=? ORDER BY started_at, action_id
+        """, (run_id,))
+        return [dict(action_id=action_id, kind=kind, started_at=started_at,
+                     returned_at=completed_at,
+                     status="returned" if completed_at else "outcome_unknown")
+                for action_id, kind, started_at, completed_at in rows]
+
     def issue_approval(self, run_id, approval):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")

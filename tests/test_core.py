@@ -154,6 +154,24 @@ def test_cli_dry_run_prints_proposal(monkeypatch, capsys):
     }
 
 
+def test_cli_show_displays_only_requested_run_action(tmp_path, monkeypatch, capsys):
+    path = str(tmp_path / "audit.sqlite")
+    s = Store(path)
+    rid = run(s, write_spec(), confirm=lambda p: True)
+    other = run(s, TaskSpec("read-table"))
+    s.close()
+    monkeypatch.setattr(sys, "argv", ["uwa", "--db", path, "show", rid])
+    assert main() == 0
+    raw = capsys.readouterr().out
+    shown = json.loads(raw)
+    assert shown["run_id"] == rid
+    assert len(shown["actions"]) == 1
+    assert shown["actions"][0]["kind"] == "submit"
+    assert shown["actions"][0]["status"] == "returned"
+    assert shown["actions"][0]["returned_at"]
+    assert other not in raw and "demo" not in raw and "digest" not in raw and "nonce" not in raw
+
+
 def test_approved_submission_once(store):
     fixture = Fixture(write_spec())
     rid = run(store, write_spec(), fixture=fixture, confirm=lambda p: True)
@@ -213,6 +231,7 @@ def test_uncertain_write_never_retried(store):
     assert "canary-secret" not in str(store.db.execute("SELECT * FROM events").fetchall())
     assert store.db.execute("SELECT completed_at FROM action_receipts WHERE run_id=?", (rid,)).fetchone() == (None,)
     assert "canary-secret" not in repr(store.db.execute("SELECT * FROM action_receipts").fetchall())
+    assert store.actions(rid)[0]["status"] == "outcome_unknown"
 
 
 def test_failed_intent_write_prevents_execution(store, monkeypatch):

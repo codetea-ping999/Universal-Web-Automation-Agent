@@ -53,6 +53,8 @@ def main():
         except KeyError:
             parser.error("unknown run ID")
         result = {"run_id": run_id, "state": state.value, "events": store.events(run_id)}
+        if args.command == "show":
+            result["actions"] = store.actions(run_id)
         if state == State.PREVIEWED and preview_data:
             result["preview"] = preview_data
         print(json.dumps(result))

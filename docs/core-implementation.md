@@ -23,6 +23,9 @@ and its expected effect as JSON, then reports PREVIEWED (exit 0) without prompti
 A policy denial or refusal reports DENIED (exit 1). Run the command again without
 `--dry-run` to review and approve a fresh proposal. Read-table returns a verified state only;
 payload export is not implemented.
+`show` includes action start and return timestamps. `outcome_unknown` means the operation may
+have happened; `returned` only means the fixture call returned, not that an external effect was verified.
+The display omits proposal values, digests and approval nonces.
 No browser or external service is contacted. The DB contains run IDs, state, sequence, timestamps,
 approval nonce, proposal digest, expiry and consumption time, and action intent and return timestamps.
 It does not store the proposal value or raw result.
