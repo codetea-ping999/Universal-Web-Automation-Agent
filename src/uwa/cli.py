@@ -6,6 +6,12 @@ from .runner import run
 from .storage import Store
 
 
+def expected_effect(proposal):
+    if proposal.kind == ActionKind.SUBMIT:
+        return "Record one synthetic submission"
+    return "Read rows from the synthetic table"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", default=":memory:")
@@ -27,6 +33,7 @@ def main():
             spec = TaskSpec(args.scenario, Mode.APPROVED_WRITE if args.allow_write else Mode.READ_ONLY)
             def confirm(proposal):
                 print(f"Fixture only: {proposal.kind.value} {proposal.origin} {proposal.target} {proposal.value}")
+                print(f"Expected effect: {expected_effect(proposal)}")
                 try:
                     return input("Type APPROVE to submit: ") == "APPROVE"
                 except EOFError:
@@ -40,11 +47,7 @@ def main():
                     target=proposal.target,
                     value=proposal.value,
                     policy=decision.value,
-                    expected_effect=(
-                        "Record one synthetic submission"
-                        if proposal.kind == ActionKind.SUBMIT
-                        else "Read rows from the synthetic table"
-                    ),
+                    expected_effect=expected_effect(proposal),
                 )
 
             run_id = run(store, spec, dry_run=args.dry_run, confirm=confirm, preview=preview)

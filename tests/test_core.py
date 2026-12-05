@@ -214,6 +214,21 @@ def test_cli_dry_run_prints_proposal(monkeypatch, capsys):
     }
 
 
+def test_cli_explains_effect_before_requesting_approval(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["uwa", "run", "--scenario", "approved-form", "--allow-write"])
+
+    def confirm(prompt):
+        shown = capsys.readouterr().out
+        assert "submit http://fixture.invalid submit demo" in shown
+        assert "Expected effect: Record one synthetic submission" in shown
+        assert prompt == "Type APPROVE to submit: "
+        return "APPROVE"
+
+    monkeypatch.setattr("builtins.input", confirm)
+    assert main() == 0
+    assert json.loads(capsys.readouterr().out)["state"] == "SUCCEEDED"
+
+
 def test_cli_show_displays_only_requested_run_action(tmp_path, monkeypatch, capsys):
     path = str(tmp_path / "audit.sqlite")
     s = Store(path)

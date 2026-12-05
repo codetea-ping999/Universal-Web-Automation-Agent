@@ -243,6 +243,8 @@ to a future worker without a separate security design and verification.
 - Approval is persisted and atomically consumed once, bound to the run and proposal digest. Expiry uses
   system wall time and requires a trustworthy clock. There is no authenticated identity or restartable
   approval flow; recovery cancels waiting runs. This is not production approval.
+- The fixture CLI shows the origin, operation, target, value and expected synthetic effect before
+  asking for approval. It does not implement a production-safe approval UI or identity verification.
 - Atomically commit the action digest and EXECUTING state before the synthetic side effect. Record the
   action's return before verification. A missing return record means unknown outcome, never automatic retry;
   a return record is not proof of an external effect.
