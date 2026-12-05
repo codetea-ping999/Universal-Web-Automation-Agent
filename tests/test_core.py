@@ -559,6 +559,40 @@ def test_timeout_before_action(store):
     assert store.state(rid) == State.EXPIRED
 
 
+@pytest.mark.parametrize("stop", ["cancel", "timeout"])
+def test_stop_during_action_requires_reconciliation(store, stop):
+    state = {"cancelled": False, "time": 0}
+
+    class StoppingFixture(Fixture):
+        def execute(self, proposal):
+            result = super().execute(proposal)
+            state["cancelled"] = stop == "cancel"
+            state["time"] = 120 if stop == "timeout" else 0
+            return result
+
+    spec = write_spec()
+    fixture = StoppingFixture(spec)
+    rid = run(store, spec, fixture=fixture, confirm=lambda p: True,
+              cancelled=lambda: state["cancelled"], clock=lambda: state["time"])
+    assert fixture.submissions == ["demo"]
+    assert store.state(rid) == State.NEEDS_RECONCILIATION
+    assert store.actions(rid)[0]["status"] == "returned"
+    assert store.verifications(rid) == []
+
+
+def test_timeout_during_verification_does_not_report_success(store, monkeypatch):
+    state = {"time": 0}
+
+    def slow_verify(*args):
+        state["time"] = 120
+        return True
+
+    monkeypatch.setattr("uwa.runner.verify", slow_verify)
+    rid = run(store, TaskSpec("read-table"), clock=lambda: state["time"])
+    assert store.state(rid) == State.NEEDS_RECONCILIATION
+    assert store.verifications(rid) == []
+
+
 def test_terminal_state_is_immutable(store):
     rid = run(store, TaskSpec("read-table"))
     with pytest.raises(ValueError):

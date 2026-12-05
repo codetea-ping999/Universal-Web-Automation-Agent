@@ -270,8 +270,10 @@ to a future worker without a separate security design and verification.
   SQLite files, journals and backups may retain data. Automatic seven-day expiry is not implemented.
 - SQLite state journal, proposals, policy outcomes, verification outcomes and minimal action records are not the full
   proposal/decision/receipt evidence schema.
-- Cooperative timeout/cancellation before actions; no hard worker-kill deadline and no interruptible
-  approval prompt. One action per run, so no multi-step budget enforcement yet.
+- Cooperative timeout/cancellation checks before and after actions and verification. A stop after
+  an action starts requires reconciliation rather than reporting success. There is no hard worker-kill
+  deadline or interruptible approval prompt: a hung call cannot be stopped by these checks. One action
+  per run, so no multi-step budget enforcement yet.
 - Synthetic verifier checks fixture data, not independent external server state.
 - No browser, OS isolation, egress filtering, UI, LLM, MCP, scheduling or real-site support.
 - No performance claims. CI/test outcome must be checked separately.

@@ -30,6 +30,12 @@ def run(store: Store, spec: TaskSpec, *, dry_run: bool = False,
             return True
         return False
 
+    def stopped_after_action():
+        if cancelled() or clock() >= deadline:
+            step(State.NEEDS_RECONCILIATION)
+            return True
+        return False
+
     try:
         if expired_or_cancelled():
             return run_id
@@ -85,7 +91,11 @@ def run(store: Store, spec: TaskSpec, *, dry_run: bool = False,
         store.start_action(proposal)
         result = fixture.execute(proposal)
         store.complete_action(proposal)
+        if stopped_after_action():
+            return run_id
         verified = verify(fixture, proposal, result)
+        if stopped_after_action():
+            return run_id
         store.record_verification(proposal, verified)
     except Exception:
         state = store.state(run_id)
