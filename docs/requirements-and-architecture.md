@@ -68,7 +68,8 @@ Planner は提案のみ、Policy は権限、Executor は副作用、Verifier �
 
 CREATED → OBSERVING → PLANNING → POLICY_CHECK → EXECUTING → VERIFYING → SUCCEEDED または次の OBSERVING。
 POLICY_CHECK → WAITING_APPROVAL → POLICY_CHECK（最新観測と承認対象を再確認）。拒否は DENIED。
-終端: SUCCEEDED, FAILED, DENIED, CANCELLED, EXPIRED, NEEDS_RECONCILIATION。
+dry-run は policy の確認後に提案を表示し、実行せず PREVIEWED で終了。policy の拒否は DENIED。
+終端: SUCCEEDED, PREVIEWED, FAILED, DENIED, CANCELLED, EXPIRED, NEEDS_RECONCILIATION。
 予算超過やユーザー停止でキャンセルし、実行中の副作用の状態が不明なら NEEDS_RECONCILIATION。承認待ちに期限を設ける。実行前に intent を永続化、実行後に receipt を記録する。クラッシュ後に receipt がない mutation は再送せず照合する。
 
 ## 6. データ契約（案）
