@@ -233,6 +233,9 @@ to a future worker without a separate security design and verification.
 
 - Immutable task/proposal contracts and explicit transitions, one fixed action per scenario.
 - Deny-by-default policy; origin, target, observed generation, scenario and payload checks.
+- A synthetic adversarial-planner test rejects out-of-scope actions, origins, targets and values
+  when instruction-like text appears in an observation, and checks that its canary is not saved
+  as plaintext. This is not an LLM, DOM, browser or full prompt-injection evaluation.
 - The fixture runner re-observes immediately before action intent for reads and approved
   writes, rejecting changed origins, generations, ambiguous targets and expired approvals.
   This check is not atomic with execution; a real browser adapter must revalidate at its
