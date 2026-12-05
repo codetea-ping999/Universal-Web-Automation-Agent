@@ -141,6 +141,35 @@ docker run --rm --network none --cap-drop ALL --cap-add SYS_CHROOT \
 Do not treat loopback or `--network none` as an origin allowlist. An independently
 enforced address-and-port boundary is required before a real browser worker is enabled.
 
+### Experimental network-namespace firewall
+
+A follow-up experiment created a fresh Docker `none` network namespace and installed
+an IPv4/IPv6 default-deny output policy there. It permitted new TCP connections only to
+`127.0.0.1:18881`, allowed established/related traffic, and rejected the rest. A
+non-root Chromium container shared that namespace without `NET_ADMIN`, with Landlock
+and the experimental seccomp profile. The fixture loaded; the same-port canary at
+`127.0.0.2` received no request, and its specific firewall reject counter increased.
+The matching unrestricted positive control reached the canary. This was measured on
+one Docker Desktop Linux arm64 environment and does not establish the full B06 gate.
+
+`scripts/firewall_isolation_probe.sh` recreates this experiment. Build the earlier
+Chromium Dockerfile as `uwa-browser-probe` and this helper image as `uwa-firewall-probe`:
+
+```dockerfile
+FROM python:3.11-slim
+RUN apt-get update && apt-get install -y --no-install-recommends iptables
+```
+
+Then run `sh scripts/firewall_isolation_probe.sh /tmp/uwa-seccomp.json` using the
+hash-verified Playwright source profile above. The helper has `NET_ADMIN` only in its
+new `none` network namespace, has no host mounts or Docker socket, and is removed on
+exit. The browser gets no `NET_ADMIN`. The script requires the canary reject counter
+to increase and stops on setup failure. The experiment trusts the Docker daemon and
+the two locally built images; it must never run with host networking or be treated as
+a production worker. The `ESTABLISHED,RELATED` rule and capability grant need independent
+review; Unix sockets, inherited connections, redirects, popups, iframes, WebSockets,
+DNS and enforcement across other runtimes remain separate validation work.
+
 ### Experimental UDP socket restriction
 
 An additional seccomp experiment removed the unrestricted `socket` rule and allowed

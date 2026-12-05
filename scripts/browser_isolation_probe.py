@@ -43,8 +43,12 @@ def main():
     parser.add_argument("--landlock", action="store_true", help="restrict Chromium TCP ports")
     parser.add_argument("--same-port-canary", action="store_true",
                         help="try another loopback address on the fixture port")
+    parser.add_argument("--fixture-port", type=int, default=0,
+                        help="fixture port (0 selects an ephemeral port)")
     args = parser.parse_args()
-    fixture = HTTPServer(("127.0.0.1", 0), Fixture)
+    if not 0 <= args.fixture_port <= 65535:
+        parser.error("fixture port must be between 0 and 65535")
+    fixture = HTTPServer(("127.0.0.1", args.fixture_port), Fixture)
     canary_host = "127.0.0.2" if args.same_port_canary else "127.0.0.1"
     canary_port = fixture.server_port if args.same_port_canary else 0
     try:
