@@ -33,6 +33,10 @@ class Store:
                 run_id TEXT NOT NULL REFERENCES runs(run_id), action_id TEXT NOT NULL,
                 proposal_digest TEXT NOT NULL, kind TEXT NOT NULL, at TEXT NOT NULL,
                 PRIMARY KEY(run_id, action_id));
+            CREATE TABLE IF NOT EXISTS verifications(
+                run_id TEXT NOT NULL REFERENCES runs(run_id), action_id TEXT NOT NULL,
+                proposal_digest TEXT NOT NULL, outcome TEXT NOT NULL, at TEXT NOT NULL,
+                PRIMARY KEY(run_id, action_id));
         """)
 
     def close(self):
@@ -60,6 +64,8 @@ class Store:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             old = self.state(run_id)
+            if new == State.SUCCEEDED:
+                raise ValueError("success requires a recorded verification")
             if not valid_transition(old, new):
                 raise ValueError("invalid transition")
             self.db.execute("UPDATE runs SET state=? WHERE run_id=?", (new.value, run_id))
@@ -179,6 +185,33 @@ class Store:
             self.db.execute("UPDATE runs SET state=? WHERE run_id=?",
                             (State.VERIFYING.value, proposal.run_id))
             self._event(proposal.run_id, State.VERIFYING)
+
+    def record_verification(self, proposal, verified):
+        """Record the fixture verifier result and terminal state together."""
+        if type(verified) is not bool:
+            raise ValueError("invalid verification result")
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.state(proposal.run_id) != State.VERIFYING:
+                raise ValueError("run is not verifying")
+            receipt = self.db.execute("""
+                SELECT proposal_digest, completed_at FROM action_receipts
+                WHERE run_id=? AND action_id=?
+            """, (proposal.run_id, proposal.action_id)).fetchone()
+            if receipt is None or receipt[0] != proposal.digest() or receipt[1] is None:
+                raise ValueError("matching returned action missing")
+            state = State.SUCCEEDED if verified else State.NEEDS_RECONCILIATION
+            self.db.execute("INSERT INTO verifications VALUES (?, ?, ?, ?, ?)", (
+                proposal.run_id, proposal.action_id, proposal.digest(),
+                "passed" if verified else "failed", datetime.now(timezone.utc).isoformat()))
+            self.db.execute("UPDATE runs SET state=? WHERE run_id=?", (state.value, proposal.run_id))
+            self._event(proposal.run_id, state)
+
+    def verifications(self, run_id: str) -> list[dict]:
+        return [dict(action_id=action_id, outcome=outcome, at=at)
+                for action_id, outcome, at in self.db.execute(
+                    "SELECT action_id, outcome, at FROM verifications WHERE run_id=? ORDER BY at, action_id",
+                    (run_id,))]
 
     def recover_incomplete(self):
         # Single-runner startup only. Never re-execute an incomplete action.

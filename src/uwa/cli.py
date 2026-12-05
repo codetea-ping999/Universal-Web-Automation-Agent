@@ -57,6 +57,7 @@ def main():
             result["proposals"] = store.proposals(run_id)
             result["actions"] = store.actions(run_id)
             result["decisions"] = store.decisions(run_id)
+            result["verifications"] = store.verifications(run_id)
         if state == State.PREVIEWED and preview_data:
             result["preview"] = preview_data
         print(json.dumps(result))

@@ -103,6 +103,7 @@ def test_read_table_success(store):
         "CREATED", "OBSERVING", "PLANNING", "POLICY_CHECK",
         "EXECUTING", "VERIFYING", "SUCCEEDED"
     ]
+    assert store.verifications(rid)[0]["outcome"] == "passed"
 
 
 @pytest.mark.parametrize("confirm", [None, lambda p: False, lambda p: "yes"])
@@ -362,6 +363,35 @@ def test_verification_mismatch(store):
     fixture.rows = (("incorrect",),)
     rid = run(store, spec, fixture=fixture)
     assert store.state(rid) == State.NEEDS_RECONCILIATION
+    assert store.verifications(rid)[0]["outcome"] == "failed"
+
+
+def test_verification_write_failure_does_not_commit_success(store, monkeypatch):
+    original = store._event
+
+    def fail_success(run_id, state):
+        if state == State.SUCCEEDED:
+            raise OSError("event storage failure")
+        original(run_id, state)
+
+    monkeypatch.setattr(store, "_event", fail_success)
+    rid = run(store, TaskSpec("read-table"))
+    assert store.state(rid) == State.NEEDS_RECONCILIATION
+    assert store.verifications(rid) == []
+    assert "SUCCEEDED" not in store.events(rid)
+
+
+def test_success_cannot_bypass_verification(store):
+    store.create("run")
+    for state in (State.OBSERVING, State.PLANNING, State.POLICY_CHECK,
+                  State.EXECUTING, State.VERIFYING):
+        store.transition("run", state)
+    with pytest.raises(ValueError):
+        store.transition("run", State.SUCCEEDED)
+    with pytest.raises(ValueError):
+        store.record_verification(write_proposal(), True)
+    assert store.state("run") == State.VERIFYING
+    assert store.verifications("run") == []
 
 
 def test_cancellation_before_action(store):

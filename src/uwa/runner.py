@@ -86,7 +86,7 @@ def run(store: Store, spec: TaskSpec, *, dry_run: bool = False,
         result = fixture.execute(proposal)
         store.complete_action(proposal)
         verified = verify(fixture, proposal, result)
-        step(State.SUCCEEDED if verified else State.NEEDS_RECONCILIATION)
+        store.record_verification(proposal, verified)
     except Exception:
         state = store.state(run_id)
         if state in {State.EXECUTING, State.VERIFYING}:
