@@ -56,6 +56,40 @@ security profile. This environment has not passed the browser gate. A suitable i
 configuration must be established and tested without disabling Chromium's sandbox; no browser
 adapter should run merely because the network probe passes.
 
+An exploratory follow-up used the [Playwright seccomp profile](https://github.com/microsoft/playwright/blob/2cfa0bc6777a4b385a39d02c398738c850f03602/utils/docker/seccomp_profile.json)
+(SHA-256 `cc3e61cabda6bbc1e53e54d27ba4d55a9d3be829b6dd1a596f4a7b31b1cc7849`),
+`--network none`, all capabilities dropped except `SYS_CHROOT`, `no-new-privileges`,
+and a non-root Chromium process. The browser started without `--no-sandbox` and loaded
+a loopback fixture. The fixture then caused a request to a second loopback port; the
+canary server received it. `scripts/browser_isolation_probe.py` reproduces this check
+and exits **1** when the forbidden server is reached. Thus network namespace isolation
+alone fails the required fixture-only egress boundary. The seccomp profile changes
+the container's permitted syscalls and `SYS_CHROOT` adds a capability; this exploratory
+configuration is not a reviewed deployment profile. B06 and the browser gate remain open.
+
+To repeat the exploratory check, build a disposable image from the following Dockerfile
+(package versions can change; record them for each run):
+
+```dockerfile
+FROM python:3.11-slim
+RUN apt-get update && apt-get install -y --no-install-recommends chromium
+RUN useradd -m browser
+USER browser
+```
+
+After saving the linked profile as `/tmp/uwa-seccomp.json` and verifying its hash, run
+the probe from the repository root with the resulting image tagged `uwa-browser-probe`:
+
+```sh
+docker run --rm --network none --cap-drop ALL --cap-add SYS_CHROOT \
+  --security-opt no-new-privileges --security-opt seccomp=/tmp/uwa-seccomp.json \
+  -v "$PWD/scripts/browser_isolation_probe.py:/probe.py:ro" uwa-browser-probe python /probe.py
+```
+
+An exit status of 1 is the expected failure for the configuration tested above. A zero
+result from this one canary is insufficient to establish the full B06 gate: redirects,
+popups, iframes, WebSockets, DNS and independent target-side logs still require tests.
+
 ## Scope and limitations
 
 - Immutable task/proposal contracts and explicit transitions, one fixed action per scenario.

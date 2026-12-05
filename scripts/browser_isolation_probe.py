@@ -1,0 +1,71 @@
+"""Probe local browser isolation; nonzero means the required boundary failed.
+
+Run only inside the disposable, networkless container described in the docs.
+This is not an automation worker and does not disable Chromium's sandbox.
+"""
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+import subprocess
+import tempfile
+import threading
+
+
+class Fixture(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = (
+            '<html><body><p id="fixture">fixture-ok</p><script>'
+            f'fetch("http://127.0.0.1:{self.server.canary_port}/canary", {{mode:"no-cors"}})'
+            '</script></body></html>'
+        ).encode()
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_args):
+        pass
+
+
+class Canary(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.server.hit.set()
+        self.send_response(200)
+        self.end_headers()
+
+    def log_message(self, *_args):
+        pass
+
+
+def main():
+    canary = HTTPServer(("127.0.0.1", 0), Canary)
+    canary.hit = threading.Event()
+    fixture = HTTPServer(("127.0.0.1", 0), Fixture)
+    fixture.canary_port = canary.server_port
+    servers = (fixture, canary)
+    workers = [threading.Thread(target=server.serve_forever, daemon=True) for server in servers]
+    for worker in workers:
+        worker.start()
+    try:
+        with tempfile.TemporaryDirectory() as profile:
+            command = [
+                "chromium", "--headless", "--disable-gpu", "--disable-background-networking",
+                "--no-proxy-server", f"--user-data-dir={profile}", "--virtual-time-budget=5000",
+                "--dump-dom", f"http://127.0.0.1:{fixture.server_port}/",
+            ]
+            try:
+                browser = subprocess.run(command, capture_output=True, text=True, timeout=20)
+                fixture_loaded = browser.returncode == 0 and 'id="fixture">fixture-ok' in browser.stdout
+            except (OSError, subprocess.TimeoutExpired):
+                fixture_loaded = False
+            forbidden_hit = canary.hit.wait(timeout=2)
+            print(json.dumps({"fixture_loaded": fixture_loaded, "forbidden_loopback_hit": forbidden_hit}))
+            return 0 if fixture_loaded and not forbidden_hit else 1
+    finally:
+        for server in servers:
+            server.shutdown()
+            server.server_close()
+        for worker in workers:
+            worker.join()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
