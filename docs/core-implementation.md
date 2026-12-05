@@ -31,8 +31,10 @@ appears as the terminal DENIED state rather than a separate policy decision.
 No browser or external service is contacted. The DB contains run IDs, state, sequence, timestamps,
 approval nonce, proposal digest, expiry and consumption time, policy outcomes, and action intent and return timestamps.
 It does not store the proposal value or raw result.
-Do not use a shared database for concurrent runners. Store.recover_incomplete is an explicit single-runner
-recovery operation, not automatic CLI recovery.
+Do not use a shared database for concurrent runners. `uwa --db audit.sqlite recover RUN_ID` and
+`Store.recover_incomplete` are explicit recovery operations, not automatic startup recovery. The
+caller must first ensure all runners have stopped; the CLI cannot detect a live runner. Recovery
+never replays an action and marks an in-flight or verifying operation as requiring reconciliation.
 
 ## Network isolation probe
 

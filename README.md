@@ -36,6 +36,8 @@ uwa --db audit.sqlite delete RUN_ID
 
 `--db` を省略するとメモリ上に保存され、プロセス終了後に履歴は残りません。削除は SQLite 上の論理削除で、バックアップやファイルの完全消去は保証しません。7日後の自動削除は未実装です。終了していない run は削除できません。SQLite は単一 runner で使ってください。
 
+異常終了した run は、同じ DB を使う runner が**すべて停止していることを確認してから** `uwa --db audit.sqlite recover RUN_ID` で停止状態へ移せます。実行中の操作は再送せず、結果が不明な場合は `NEEDS_RECONCILIATION` とします。このコマンドは他の runner の稼働を自動検出しません。
+
 ## テスト
 
 ```sh

@@ -235,11 +235,20 @@ class Store:
                     "SELECT action_id, outcome, at FROM verifications WHERE run_id=? ORDER BY at, action_id",
                     (run_id,))]
 
+    def recover_run(self, run_id: str) -> State:
+        """Stop one abandoned run without replay; caller must ensure no runner is active."""
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            state = self.state(run_id)
+            if state in TERMINAL:
+                return state
+            target = (State.NEEDS_RECONCILIATION if state in {State.EXECUTING, State.VERIFYING}
+                      else State.CANCELLED)
+            self.db.execute("UPDATE runs SET state=? WHERE run_id=?", (target.value, run_id))
+            self._event(run_id, target)
+            return target
+
     def recover_incomplete(self):
         # Single-runner startup only. Never re-execute an incomplete action.
-        for run_id, raw in self.db.execute("SELECT run_id, state FROM runs").fetchall():
-            state = State(raw)
-            if state not in TERMINAL:
-                self.transition(run_id, State.NEEDS_RECONCILIATION
-                                if state in {State.EXECUTING, State.VERIFYING}
-                                else State.CANCELLED)
+        for (run_id,) in self.db.execute("SELECT run_id FROM runs").fetchall():
+            self.recover_run(run_id)

@@ -25,6 +25,8 @@ def main():
     show.add_argument("run_id")
     delete = sub.add_parser("delete", help="Delete a terminal run and its audit records")
     delete.add_argument("run_id")
+    recover = sub.add_parser("recover", help="Stop one abandoned run; no other runner may be active")
+    recover.add_argument("run_id")
     args = parser.parse_args()
     store = Store(args.db)
     preview_data = {}
@@ -53,6 +55,13 @@ def main():
             run_id = run(store, spec, dry_run=args.dry_run, confirm=confirm, preview=preview)
         else:
             run_id = args.run_id
+        if args.command == "recover":
+            try:
+                state = store.recover_run(run_id)
+            except KeyError:
+                parser.error("unknown run ID")
+            print(json.dumps({"run_id": run_id, "state": state.value}))
+            return 0
         if args.command == "delete":
             try:
                 store.delete_run(run_id)

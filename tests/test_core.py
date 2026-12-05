@@ -542,3 +542,30 @@ def test_recovery_of_inflight_run(tmp_path):
         assert s.events("interrupted").count("NEEDS_RECONCILIATION") == 1
     finally:
         s.close()
+
+
+def test_cli_recovers_only_selected_abandoned_run_without_replay(tmp_path, monkeypatch, capsys):
+    path = str(tmp_path / "audit.sqlite")
+    store = Store(path)
+    store.create("run")
+    store.transition("run", State.OBSERVING)
+    store.transition("run", State.PLANNING)
+    proposal = write_proposal()
+    store.record_proposal(proposal)
+    store.record_decision(proposal, Decision.ALLOW)
+    store.start_action(proposal)
+    store.create("other")
+    store.close()
+    monkeypatch.setattr(sys, "argv", ["uwa", "--db", path, "recover", "run"])
+    assert main() == 0
+    assert json.loads(capsys.readouterr().out)["state"] == "NEEDS_RECONCILIATION"
+    assert main() == 0
+    capsys.readouterr()
+    store = Store(path)
+    try:
+        assert store.state("other") == State.CREATED
+        assert store.actions("run")[0]["status"] == "outcome_unknown"
+        assert store.events("run").count("EXECUTING") == 1
+        assert store.events("run").count("NEEDS_RECONCILIATION") == 1
+    finally:
+        store.close()
