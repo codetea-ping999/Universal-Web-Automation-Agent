@@ -126,6 +126,33 @@ on the allowed port, UDP, DNS, redirects, frames, popups and WebSockets need ind
 controls and tests. Only Linux x86_64 and arm64 are recognized; unsupported platforms,
 kernels or blocked syscalls must fail closed. Phase 0's egress gate remains unpassed.
 
+### Experimental UDP socket restriction
+
+An additional seccomp experiment removed the unrestricted `socket` rule and allowed
+only Unix sockets and IPv4/IPv6 stream sockets. Using Landlock and `--network none`
+as above, Chromium still loaded the fixture and the other TCP canary was not reached.
+On the tested Linux arm64 host, `scripts/socket_policy_probe.py` observed IPv4 and IPv6
+UDP socket creation denied, while TCP and Unix datagram socket creation succeeded.
+Without the added socket restrictions, both UDP socket creations succeeded.
+
+The following derives the experimental profile from the exact verified Playwright
+profile above. It refuses a different source hash and an existing output path:
+
+```sh
+python scripts/derive_probe_seccomp.py /tmp/uwa-seccomp.json /tmp/uwa-seccomp-stream-only.json
+docker run --rm --network none --cap-drop ALL --cap-add SYS_CHROOT \
+  --security-opt no-new-privileges --security-opt seccomp=/tmp/uwa-seccomp-stream-only.json \
+  -v "$PWD/scripts:/probe:ro" uwa-browser-probe python /probe/socket_policy_probe.py
+docker run --rm --network none --cap-drop ALL --cap-add SYS_CHROOT \
+  --security-opt no-new-privileges --security-opt seccomp=/tmp/uwa-seccomp-stream-only.json \
+  -v "$PWD/scripts:/probe:ro" uwa-browser-probe python /probe/browser_isolation_probe.py --landlock
+```
+
+This checks socket creation, not every possible UDP path. It does not constrain Unix
+sockets, inherited file descriptors, alternate syscall paths or other addresses on
+the allowed TCP port. The changed syscall policy and `SYS_CHROOT` capability need
+independent security review; the B06 egress gate and production use remain blocked.
+
 ## Scope and limitations
 
 - Immutable task/proposal contracts and explicit transitions, one fixed action per scenario.
