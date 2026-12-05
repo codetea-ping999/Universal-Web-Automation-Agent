@@ -224,6 +224,42 @@ def test_existing_event_store_gets_version_without_losing_history(tmp_path):
         store.close()
 
 
+def test_cli_deletes_only_requested_terminal_run_and_evidence(tmp_path, monkeypatch, capsys):
+    path = str(tmp_path / "audit.sqlite")
+    store = Store(path)
+    removed = run(store, write_spec(), confirm=lambda p: True)
+    retained = run(store, TaskSpec("read-table"))
+    store.create("active")
+    with pytest.raises(ValueError):
+        store.delete_run("active")
+    store.close()
+    monkeypatch.setattr(sys, "argv", ["uwa", "--db", path, "delete", removed])
+    assert main() == 0
+    assert json.loads(capsys.readouterr().out) == {"run_id": removed, "deleted": True}
+    store = Store(path)
+    try:
+        with pytest.raises(KeyError):
+            store.state(removed)
+        assert store.state(retained) == State.SUCCEEDED
+        assert store.state("active") == State.CREATED
+        for table in ("events", "approvals", "action_receipts", "policy_decisions",
+                      "proposals", "verifications"):
+            assert store.db.execute(f"SELECT COUNT(*) FROM {table} WHERE run_id=?", (removed,)).fetchone() == (0,)
+        assert store.verifications(retained)[0]["outcome"] == "passed"
+    finally:
+        store.close()
+
+
+def test_delete_rolls_back_all_evidence_on_failure(store):
+    rid = run(store, TaskSpec("read-table"))
+    store.db.execute("""CREATE TRIGGER prevent_run_delete BEFORE DELETE ON runs
+                        BEGIN SELECT RAISE(ABORT, 'blocked'); END""")
+    with pytest.raises(sqlite3.IntegrityError):
+        store.delete_run(rid)
+    assert store.state(rid) == State.SUCCEEDED
+    assert store.proposals(rid) and store.actions(rid) and store.verifications(rid)
+
+
 def test_approved_submission_once(store):
     fixture = Fixture(write_spec())
     rid = run(store, write_spec(), fixture=fixture, confirm=lambda p: True)

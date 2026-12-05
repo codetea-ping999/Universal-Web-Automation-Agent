@@ -17,6 +17,8 @@ def main():
                          help="Allow prompting for one synthetic submission")
     show = sub.add_parser("show")
     show.add_argument("run_id")
+    delete = sub.add_parser("delete", help="Delete a terminal run and its audit records")
+    delete.add_argument("run_id")
     args = parser.parse_args()
     store = Store(args.db)
     preview_data = {}
@@ -48,6 +50,15 @@ def main():
             run_id = run(store, spec, dry_run=args.dry_run, confirm=confirm, preview=preview)
         else:
             run_id = args.run_id
+        if args.command == "delete":
+            try:
+                store.delete_run(run_id)
+            except KeyError:
+                parser.error("unknown run ID")
+            except ValueError as exc:
+                parser.error(str(exc))
+            print(json.dumps({"run_id": run_id, "deleted": True}))
+            return 0
         try:
             state = store.state(run_id)
         except KeyError:

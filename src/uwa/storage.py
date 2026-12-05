@@ -86,6 +86,17 @@ class Store:
                     "SELECT seq, state, at, schema_version FROM events WHERE run_id=? ORDER BY seq",
                     (run_id,))]
 
+    def delete_run(self, run_id: str):
+        """Delete one terminal run and its fixture evidence in a transaction."""
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.state(run_id) not in TERMINAL:
+                raise ValueError("cannot delete a nonterminal run")
+            for table in ("verifications", "action_receipts", "policy_decisions",
+                          "proposals", "approvals", "events"):
+                self.db.execute(f"DELETE FROM {table} WHERE run_id=?", (run_id,))
+            self.db.execute("DELETE FROM runs WHERE run_id=?", (run_id,))
+
     def actions(self, run_id: str) -> list[dict]:
         rows = self.db.execute("""
             SELECT action_id, kind, started_at, completed_at FROM action_receipts

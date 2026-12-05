@@ -255,6 +255,9 @@ to a future worker without a separate security design and verification.
 - `show` includes ordered state events with run ID, sequence, UTC timestamp and schema version.
   Existing unversioned fixture event tables are upgraded in place to version 1. This startup
   migration assumes the documented single-runner model and is not a multi-worker migration system.
+- `uwa --db audit.sqlite delete RUN_ID` deletes a terminal run and its associated records in one
+  transaction. Nonterminal runs cannot be deleted. This is logical deletion, not secure erasure:
+  SQLite files, journals and backups may retain data. Automatic seven-day expiry is not implemented.
 - SQLite state journal, proposals, policy outcomes, verification outcomes and minimal action records are not the full
   proposal/decision/receipt evidence schema.
 - Cooperative timeout/cancellation before actions; no hard worker-kill deadline and no interruptible
