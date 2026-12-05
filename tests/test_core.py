@@ -93,6 +93,25 @@ def test_malicious_fixture_proposal_cannot_escape_read_scope(store, monkeypatch,
         assert "secret-canary" not in repr(store.db.execute(f"SELECT * FROM {table}").fetchall())
 
 
+@pytest.mark.parametrize("identity", ["other-run", "secret-canary"])
+def test_untrusted_proposal_identity_is_rejected_before_persistence(store, monkeypatch, identity):
+    store.create("other-run")
+    store.transition("other-run", State.OBSERVING)
+    store.transition("other-run", State.PLANNING)
+
+    def untrusted_plan(spec, run_id, observation):
+        return Proposal("other-run" if identity == "other-run" else run_id,
+                        "step-1" if identity == "other-run" else identity,
+                        ActionKind.EXTRACT, ORIGIN, 1, "table")
+
+    monkeypatch.setattr("uwa.runner.plan", untrusted_plan)
+    rid = run(store, TaskSpec("read-table"))
+    assert store.state(rid) == State.FAILED
+    assert store.state("other-run") == State.PLANNING
+    assert store.proposals(rid) == store.proposals("other-run") == []
+    assert "secret-canary" not in repr(store.db.execute("SELECT * FROM proposals").fetchall())
+
+
 def test_ambiguous_target():
     assert Policy().decide(write_spec(), "run", Observation(ORIGIN, 1, ("submit", "submit")),
                            write_proposal(), 0) == Decision.DENY

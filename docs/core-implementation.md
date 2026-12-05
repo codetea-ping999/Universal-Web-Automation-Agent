@@ -234,6 +234,9 @@ to a future worker without a separate security design and verification.
 ## Scope and limitations
 
 - Immutable task/proposal contracts and explicit transitions, one fixed action per scenario.
+- The fixture runner accepts only its own run ID and the fixed `step-1` action ID from the
+  planner before persisting a proposal. This fixture-specific restriction is not a general
+  identifier or secret-redaction policy for future multi-action planners.
 - Deny-by-default policy; origin, target, observed generation, scenario and payload checks.
 - A synthetic adversarial-planner test rejects out-of-scope actions, origins, targets and values
   when instruction-like text appears in an observation, and checks that its canary is not saved

@@ -43,6 +43,10 @@ def run(store: Store, spec: TaskSpec, *, dry_run: bool = False,
         obs = fixture.observe()
         step(State.PLANNING)
         proposal = plan(spec, run_id, obs)
+        # This fixture has exactly one runner-assigned action. Do not persist
+        # planner-supplied identifiers, which may target another run or leak data.
+        if proposal.run_id != run_id or proposal.action_id != "step-1":
+            raise ValueError("invalid proposal identity")
         store.record_proposal(proposal)
         if expired_or_cancelled():
             return run_id
