@@ -258,9 +258,10 @@ def test_decision_record_failure_stops_before_execution(store, monkeypatch):
 
 def test_action_requires_matching_recorded_allow(store):
     store.create("run")
-    for state in (State.OBSERVING, State.PLANNING, State.POLICY_CHECK):
+    for state in (State.OBSERVING, State.PLANNING):
         store.transition("run", state)
     proposal = write_proposal()
+    store.record_proposal(proposal)
     with pytest.raises(ValueError):
         store.start_action(proposal)
     store.record_decision(proposal, Decision.DENY)
@@ -270,6 +271,26 @@ def test_action_requires_matching_recorded_allow(store):
     with pytest.raises(ValueError):
         store.start_action(replace(proposal, value="changed"))
     assert store.state("run") == State.POLICY_CHECK
+
+
+def test_policy_decision_requires_matching_recorded_proposal(store):
+    store.create("missing")
+    for state in (State.OBSERVING, State.PLANNING, State.POLICY_CHECK):
+        store.transition("missing", state)
+    with pytest.raises(ValueError):
+        store.record_decision(replace(write_proposal(), run_id="missing"), Decision.ALLOW)
+    store.create("run")
+    for state in (State.OBSERVING, State.PLANNING):
+        store.transition("run", state)
+    proposal = write_proposal()
+    store.record_proposal(proposal)
+    with pytest.raises(ValueError):
+        store.record_decision(replace(proposal, value="changed"), Decision.ALLOW)
+    with pytest.raises(ValueError):
+        store.record_decision(replace(proposal, action_id="other"), Decision.ALLOW)
+    assert store.decisions("run") == []
+    with pytest.raises(ValueError):
+        store.start_action(proposal)
 
 
 def test_uncertain_write_never_retried(store):

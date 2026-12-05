@@ -243,6 +243,8 @@ to a future worker without a separate security design and verification.
   transaction as entering policy evaluation, including proposals later denied or interrupted.
   The CLI omits the digest and raw target/value. A digest is not encryption and can expose
   low-entropy inputs to guessing; the store is for synthetic fixture data only.
+- Policy decisions must match the stored proposal's action ID, kind and digest; an absent
+  or changed proposal cannot acquire a decision or start an action through the store API.
 - SQLite state journal, proposals, policy outcomes and minimal action records are not the full
   proposal/decision/receipt evidence schema.
 - Cooperative timeout/cancellation before actions; no hard worker-kill deadline and no interruptible

@@ -87,6 +87,11 @@ class Store:
             self.db.execute("BEGIN IMMEDIATE")
             if self.state(proposal.run_id) != State.POLICY_CHECK:
                 raise ValueError("run is not in policy check")
+            recorded = self.db.execute("""
+                SELECT proposal_digest, kind FROM proposals WHERE run_id=? AND action_id=?
+            """, (proposal.run_id, proposal.action_id)).fetchone()
+            if recorded != (proposal.digest(), proposal.kind.value):
+                raise ValueError("policy decision does not match recorded proposal")
             self.db.execute("""
                 INSERT INTO policy_decisions(run_id, seq, action_id, proposal_digest, outcome, at)
                 SELECT ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ?
