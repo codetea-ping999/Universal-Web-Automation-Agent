@@ -239,7 +239,12 @@ to a future worker without a separate security design and verification.
 - Atomically commit the action digest and EXECUTING state before the synthetic side effect. Record the
   action's return before verification. A missing return record means unknown outcome, never automatic retry;
   a return record is not proof of an external effect.
-- SQLite state journal, policy outcomes and minimal action records, not the full proposal/decision/receipt evidence schema.
+- Each generated proposal is saved with its action ID, kind, timestamp and digest in the same
+  transaction as entering policy evaluation, including proposals later denied or interrupted.
+  The CLI omits the digest and raw target/value. A digest is not encryption and can expose
+  low-entropy inputs to guessing; the store is for synthetic fixture data only.
+- SQLite state journal, proposals, policy outcomes and minimal action records are not the full
+  proposal/decision/receipt evidence schema.
 - Cooperative timeout/cancellation before actions; no hard worker-kill deadline and no interruptible
   approval prompt. One action per run, so no multi-step budget enforcement yet.
 - Synthetic verifier checks fixture data, not independent external server state.

@@ -140,6 +140,31 @@ def test_dry_run_keeps_policy_denial(store):
     assert store.state(rid) == State.DENIED
 
 
+def test_denied_proposal_is_recorded_without_payload(store, monkeypatch):
+    def untrusted_plan(spec, run_id, observation):
+        return Proposal(run_id, "step-1", ActionKind.SUBMIT, ORIGIN, 1,
+                        "secret-target", "secret-value")
+
+    monkeypatch.setattr("uwa.runner.plan", untrusted_plan)
+    rid = run(store, write_spec())
+    assert store.state(rid) == State.DENIED
+    assert store.proposals(rid)[0]["kind"] == "submit"
+    assert store.decisions(rid)[0]["outcome"] == "deny"
+    assert "secret" not in repr(store.db.execute("SELECT * FROM proposals").fetchall())
+    assert "proposal_digest" not in store.proposals(rid)[0]
+
+
+def test_proposal_survives_policy_failure(store, monkeypatch):
+    def fail(*args, **kwargs):
+        raise RuntimeError("policy unavailable")
+
+    monkeypatch.setattr(Policy, "decide", fail)
+    rid = run(store, TaskSpec("read-table"))
+    assert store.state(rid) == State.FAILED
+    assert store.proposals(rid)[0]["kind"] == "extract"
+    assert store.decisions(rid) == []
+
+
 def test_cli_dry_run_prints_proposal(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", [
         "uwa", "run", "--scenario", "approved-form", "--allow-write", "--dry-run",

@@ -29,6 +29,10 @@ class Store:
                 action_id TEXT NOT NULL, proposal_digest TEXT NOT NULL,
                 outcome TEXT NOT NULL, at TEXT NOT NULL,
                 PRIMARY KEY(run_id, seq));
+            CREATE TABLE IF NOT EXISTS proposals(
+                run_id TEXT NOT NULL REFERENCES runs(run_id), action_id TEXT NOT NULL,
+                proposal_digest TEXT NOT NULL, kind TEXT NOT NULL, at TEXT NOT NULL,
+                PRIMARY KEY(run_id, action_id));
         """)
 
     def close(self):
@@ -94,6 +98,25 @@ class Store:
         return [dict(action_id=action_id, outcome=outcome, at=at)
                 for action_id, outcome, at in self.db.execute(
                     "SELECT action_id, outcome, at FROM policy_decisions WHERE run_id=? ORDER BY seq",
+                    (run_id,))]
+
+    def record_proposal(self, proposal):
+        """Save a redacted proposal and enter policy evaluation atomically."""
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.state(proposal.run_id) != State.PLANNING:
+                raise ValueError("run is not planning")
+            self.db.execute("INSERT INTO proposals VALUES (?, ?, ?, ?, ?)", (
+                proposal.run_id, proposal.action_id, proposal.digest(), proposal.kind.value,
+                datetime.now(timezone.utc).isoformat()))
+            self.db.execute("UPDATE runs SET state=? WHERE run_id=?",
+                            (State.POLICY_CHECK.value, proposal.run_id))
+            self._event(proposal.run_id, State.POLICY_CHECK)
+
+    def proposals(self, run_id: str) -> list[dict]:
+        return [dict(action_id=action_id, kind=kind, at=at)
+                for action_id, kind, at in self.db.execute(
+                    "SELECT action_id, kind, at FROM proposals WHERE run_id=? ORDER BY at, action_id",
                     (run_id,))]
 
     def issue_approval(self, run_id, approval):

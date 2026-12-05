@@ -36,7 +36,7 @@ def run(store: Store, spec: TaskSpec, *, dry_run: bool = False,
         obs = fixture.observe()
         step(State.PLANNING)
         proposal = plan(spec, run_id, obs)
-        step(State.POLICY_CHECK)
+        store.record_proposal(proposal)
         if expired_or_cancelled():
             return run_id
         decision = policy.decide(spec, run_id, obs, proposal, clock())
