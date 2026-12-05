@@ -54,6 +54,7 @@ def main():
             parser.error("unknown run ID")
         result = {"run_id": run_id, "state": state.value, "events": store.events(run_id)}
         if args.command == "show":
+            result["event_records"] = store.event_records(run_id)
             result["proposals"] = store.proposals(run_id)
             result["actions"] = store.actions(run_id)
             result["decisions"] = store.decisions(run_id)

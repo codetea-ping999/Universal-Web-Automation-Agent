@@ -1,5 +1,6 @@
 from dataclasses import replace
 import json
+import sqlite3
 import sys
 import pytest
 
@@ -191,12 +192,36 @@ def test_cli_show_displays_only_requested_run_action(tmp_path, monkeypatch, caps
     raw = capsys.readouterr().out
     shown = json.loads(raw)
     assert shown["run_id"] == rid
+    assert [event["seq"] for event in shown["event_records"]] == list(range(1, len(shown["events"]) + 1))
+    assert all(event["schema_version"] == 1 and event["run_id"] == rid
+               and event["at"].endswith("+00:00") for event in shown["event_records"])
     assert len(shown["actions"]) == 1
     assert shown["actions"][0]["kind"] == "submit"
     assert shown["actions"][0]["status"] == "returned"
     assert shown["actions"][0]["returned_at"]
     assert [item["outcome"] for item in shown["decisions"]] == ["approval_required", "allow"]
     assert other not in raw and "demo" not in raw and "digest" not in raw and "nonce" not in raw
+
+
+def test_existing_event_store_gets_version_without_losing_history(tmp_path):
+    path = str(tmp_path / "legacy.sqlite")
+    db = sqlite3.connect(path)
+    db.executescript("""
+        CREATE TABLE runs(run_id TEXT PRIMARY KEY, state TEXT NOT NULL);
+        CREATE TABLE events(run_id TEXT NOT NULL REFERENCES runs(run_id), seq INTEGER NOT NULL,
+                            state TEXT NOT NULL, at TEXT NOT NULL, PRIMARY KEY(run_id, seq));
+        INSERT INTO runs VALUES ('old', 'CREATED');
+        INSERT INTO events VALUES ('old', 1, 'CREATED', '2026-01-01T00:00:00+00:00');
+    """)
+    db.close()
+    store = Store(path)
+    try:
+        assert store.event_records("old") == [{"run_id": "old", "seq": 1, "state": "CREATED",
+                                                "at": "2026-01-01T00:00:00+00:00", "schema_version": 1}]
+        store.transition("old", State.OBSERVING)
+        assert [event["schema_version"] for event in store.event_records("old")] == [1, 1]
+    finally:
+        store.close()
 
 
 def test_approved_submission_once(store):

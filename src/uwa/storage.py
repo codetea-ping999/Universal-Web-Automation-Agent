@@ -15,6 +15,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS events(
                 run_id TEXT NOT NULL REFERENCES runs(run_id),
                 seq INTEGER NOT NULL, state TEXT NOT NULL, at TEXT NOT NULL,
+                schema_version INTEGER NOT NULL DEFAULT 1,
                 PRIMARY KEY(run_id, seq));
             CREATE TABLE IF NOT EXISTS approvals(
                 nonce TEXT PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(run_id),
@@ -38,6 +39,10 @@ class Store:
                 proposal_digest TEXT NOT NULL, outcome TEXT NOT NULL, at TEXT NOT NULL,
                 PRIMARY KEY(run_id, action_id));
         """)
+        # The initial fixture schema used this same event format without a version field.
+        if "schema_version" not in {row[1] for row in self.db.execute("PRAGMA table_info(events)")}:
+            self.db.execute("ALTER TABLE events ADD COLUMN schema_version INTEGER NOT NULL DEFAULT 1")
+            self.db.commit()
 
     def close(self):
         self.db.close()
@@ -74,6 +79,12 @@ class Store:
     def events(self, run_id: str) -> list[str]:
         return [row[0] for row in self.db.execute(
             "SELECT state FROM events WHERE run_id=? ORDER BY seq", (run_id,))]
+
+    def event_records(self, run_id: str) -> list[dict]:
+        return [dict(run_id=run_id, seq=seq, state=state, at=at, schema_version=version)
+                for seq, state, at, version in self.db.execute(
+                    "SELECT seq, state, at, schema_version FROM events WHERE run_id=? ORDER BY seq",
+                    (run_id,))]
 
     def actions(self, run_id: str) -> list[dict]:
         rows = self.db.execute("""

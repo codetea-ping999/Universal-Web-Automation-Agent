@@ -252,6 +252,9 @@ to a future worker without a separate security design and verification.
   low-entropy inputs to guessing; the store is for synthetic fixture data only.
 - Policy decisions must match the stored proposal's action ID, kind and digest; an absent
   or changed proposal cannot acquire a decision or start an action through the store API.
+- `show` includes ordered state events with run ID, sequence, UTC timestamp and schema version.
+  Existing unversioned fixture event tables are upgraded in place to version 1. This startup
+  migration assumes the documented single-runner model and is not a multi-worker migration system.
 - SQLite state journal, proposals, policy outcomes, verification outcomes and minimal action records are not the full
   proposal/decision/receipt evidence schema.
 - Cooperative timeout/cancellation before actions; no hard worker-kill deadline and no interruptible
