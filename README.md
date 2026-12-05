@@ -17,7 +17,7 @@ Windows PowerShell では、仮想環境の有効化に `.venv\Scripts\Activate.
 ## fixture を実行する
 
 ```sh
-# 合成テーブルを読み取り、検証結果を表示
+# 合成テーブルを読み取り、検証済みの行を JSON で表示
 uwa run --scenario read-table
 
 # 合成フォームの操作を表示するだけで、送信しない

@@ -30,6 +30,7 @@ def main():
     args = parser.parse_args()
     store = Store(args.db)
     preview_data = {}
+    extracted_data = {}
     try:
         if args.command == "run":
             spec = TaskSpec(args.scenario, Mode.APPROVED_WRITE if args.allow_write else Mode.READ_ONLY)
@@ -52,7 +53,12 @@ def main():
                     expected_effect=expected_effect(proposal),
                 )
 
-            run_id = run(store, spec, dry_run=args.dry_run, confirm=confirm, preview=preview)
+            def collect_result(proposal, value):
+                if proposal.kind == ActionKind.EXTRACT:
+                    extracted_data["rows"] = value
+
+            run_id = run(store, spec, dry_run=args.dry_run, confirm=confirm, preview=preview,
+                         result_sink=collect_result)
         else:
             run_id = args.run_id
         if args.command == "recover":
@@ -84,6 +90,8 @@ def main():
             result["verifications"] = store.verifications(run_id)
         if state == State.PREVIEWED and preview_data:
             result["preview"] = preview_data
+        if state == State.SUCCEEDED and extracted_data:
+            result["result"] = extracted_data
         print(json.dumps(result))
         return 0 if state in {State.SUCCEEDED, State.PREVIEWED} else 1
     finally:

@@ -11,7 +11,7 @@ from .storage import Store
 
 def run(store: Store, spec: TaskSpec, *, dry_run: bool = False,
         confirm=None, preview=None, clock=monotonic, approval_clock=time,
-        fixture=None, cancelled=lambda: False):
+        fixture=None, cancelled=lambda: False, result_sink=None):
     run_id = uuid4().hex
     store.create(run_id)
     deadline = clock() + spec.max_seconds
@@ -101,6 +101,8 @@ def run(store: Store, spec: TaskSpec, *, dry_run: bool = False,
         if stopped_after_action():
             return run_id
         store.record_verification(proposal, verified)
+        if verified and result_sink is not None:
+            result_sink(proposal, result)
     except Exception:
         state = store.state(run_id)
         if state in {State.EXECUTING, State.VERIFYING}:

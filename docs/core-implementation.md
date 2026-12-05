@@ -21,8 +21,10 @@ uwa --db demo.sqlite show RUN_ID
 Type APPROVE to permit a single synthetic submission. Dry-run prints the policy-checked proposal
 and its expected effect as JSON, then reports PREVIEWED (exit 0) without prompting or executing.
 A policy denial or refusal reports DENIED (exit 1). Run the command again without
-`--dry-run` to review and approve a fresh proposal. Read-table returns a verified state only;
-payload export is not implemented.
+`--dry-run` to review and approve a fresh proposal. Read-table returns the synthetic rows in
+the CLI JSON only after the fixture verifier passes; the rows are not persisted in SQLite and
+are unavailable to a later `show` command. This fixed-data output is not a general redaction
+or export policy for real pages.
 `show` includes action start and return timestamps. `outcome_unknown` means the operation may
 have happened; `returned` only means the fixture call returned, not that an external effect was verified.
 The display omits proposal values, digests and approval nonces.

@@ -237,6 +237,14 @@ def test_cli_dry_run_prints_proposal(monkeypatch, capsys):
     }
 
 
+def test_cli_returns_verified_fixture_rows(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["uwa", "run", "--scenario", "read-table"])
+    assert main() == 0
+    output = json.loads(capsys.readouterr().out)
+    assert output["state"] == "SUCCEEDED"
+    assert output["result"] == {"rows": [["A", "1"], ["B", "2"]]}
+
+
 def test_cli_explains_effect_before_requesting_approval(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["uwa", "run", "--scenario", "approved-form", "--allow-write"])
 
@@ -534,6 +542,16 @@ def test_verification_mismatch(store):
     rid = run(store, spec, fixture=fixture)
     assert store.state(rid) == State.NEEDS_RECONCILIATION
     assert store.verifications(rid)[0]["outcome"] == "failed"
+
+
+def test_unverified_fixture_rows_are_not_returned(store):
+    spec = TaskSpec("read-table")
+    fixture = Fixture(spec)
+    fixture.rows = (("wrong",),)
+    results = []
+    rid = run(store, spec, fixture=fixture, result_sink=lambda *args: results.append(args))
+    assert store.state(rid) == State.NEEDS_RECONCILIATION
+    assert results == []
 
 
 def test_verification_write_failure_does_not_commit_success(store, monkeypatch):
