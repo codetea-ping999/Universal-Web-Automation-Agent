@@ -1,5 +1,6 @@
 """Single-process fixture runner. Fail closed on unexpected outcomes."""
 from time import monotonic, time
+from math import isfinite
 from uuid import uuid4
 
 from .domain import State, TaskSpec, TERMINAL
@@ -39,6 +40,7 @@ def run(store: Store, spec: TaskSpec, *, dry_run: bool = False,
         store.record_proposal(proposal)
         if expired_or_cancelled():
             return run_id
+        approval = None
         decision = policy.decide(spec, run_id, obs, proposal, clock())
         store.record_decision(proposal, decision)
         if dry_run:
@@ -61,6 +63,20 @@ def run(store: Store, spec: TaskSpec, *, dry_run: bool = False,
             decision = policy.decide(spec, run_id, fixture.observe(), proposal, approval_clock(), approval)
             store.record_decision(proposal, decision)
         if decision != Decision.ALLOW:
+            step(State.DENIED)
+            return run_id
+        if expired_or_cancelled():
+            return run_id
+        # Recheck the observation after approval as well as for read-only actions.
+        # This is a synthetic fixture check, not an atomic browser operation.
+        fresh = fixture.observe()
+        recheck = policy.decide(spec, run_id, fresh, proposal, clock())
+        expected = (Decision.APPROVAL_REQUIRED if approval is not None else Decision.ALLOW)
+        approval_now = approval_clock() if approval is not None else None
+        if (recheck != expected or
+                (approval is not None and
+                 (not isfinite(approval_now) or approval_now >= approval.expires_at))):
+            store.record_decision(proposal, Decision.DENY)
             step(State.DENIED)
             return run_id
         if expired_or_cancelled():

@@ -233,6 +233,10 @@ to a future worker without a separate security design and verification.
 
 - Immutable task/proposal contracts and explicit transitions, one fixed action per scenario.
 - Deny-by-default policy; origin, target, observed generation, scenario and payload checks.
+- The fixture runner re-observes immediately before action intent for reads and approved
+  writes, rejecting changed origins, generations, ambiguous targets and expired approvals.
+  This check is not atomic with execution; a real browser adapter must revalidate at its
+  own execution boundary and address changes between validation and side effect.
 - Approval is persisted and atomically consumed once, bound to the run and proposal digest. Expiry uses
   system wall time and requires a trustworthy clock. There is no authenticated identity or restartable
   approval flow; recovery cancels waiting runs. This is not production approval.

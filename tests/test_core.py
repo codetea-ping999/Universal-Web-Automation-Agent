@@ -246,6 +246,44 @@ def test_stale_after_confirmation(store):
     assert [d["outcome"] for d in store.decisions(rid)] == ["approval_required", "deny"]
 
 
+@pytest.mark.parametrize("spec,change_at", [(TaskSpec("read-table"), 2), (write_spec(), 3)])
+@pytest.mark.parametrize("change", ["generation", "origin", "ambiguous"])
+def test_changed_observation_before_execution_is_denied(store, spec, change_at, change):
+    class ChangingFixture(Fixture):
+        observations = 0
+        executed = False
+
+        def observe(self):
+            self.observations += 1
+            observation = super().observe()
+            if self.observations != change_at:
+                return observation
+            if change == "generation":
+                return replace(observation, generation=2)
+            if change == "origin":
+                return replace(observation, origin="https://other.invalid")
+            return replace(observation, targets=observation.targets * 2)
+
+        def execute(self, proposal):
+            self.executed = True
+            return super().execute(proposal)
+
+    fixture = ChangingFixture(spec)
+    rid = run(store, spec, fixture=fixture, confirm=lambda p: True)
+    assert store.state(rid) == State.DENIED
+    assert not fixture.executed
+    assert store.decisions(rid)[-1]["outcome"] == "deny"
+
+
+def test_approval_expiring_before_execution_is_denied(store):
+    times = iter([100, 101, 160])
+    fixture = Fixture(write_spec())
+    rid = run(store, write_spec(), fixture=fixture, confirm=lambda p: True,
+              approval_clock=lambda: next(times))
+    assert store.state(rid) == State.DENIED
+    assert fixture.submissions == []
+
+
 def test_decision_record_failure_stops_before_execution(store, monkeypatch):
     fixture = Fixture(write_spec())
     def fail(*_args):
