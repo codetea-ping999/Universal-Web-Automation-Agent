@@ -4,8 +4,11 @@ Run only inside the disposable, networkless container described in the docs.
 This is not an automation worker and does not disable Chromium's sandbox.
 """
 from http.server import BaseHTTPRequestHandler, HTTPServer
+import argparse
 import json
+from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import threading
 
@@ -36,6 +39,9 @@ class Canary(BaseHTTPRequestHandler):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--landlock", action="store_true", help="restrict Chromium TCP ports")
+    args = parser.parse_args()
     canary = HTTPServer(("127.0.0.1", 0), Canary)
     canary.hit = threading.Event()
     fixture = HTTPServer(("127.0.0.1", 0), Fixture)
@@ -51,6 +57,9 @@ def main():
                 "--no-proxy-server", f"--user-data-dir={profile}", "--virtual-time-budget=5000",
                 "--dump-dom", f"http://127.0.0.1:{fixture.server_port}/",
             ]
+            if args.landlock:
+                command = [sys.executable, str(Path(__file__).with_name("landlock_browser_exec.py")),
+                           str(fixture.server_port), *command[1:]]
             try:
                 browser = subprocess.run(command, capture_output=True, text=True, timeout=20)
                 fixture_loaded = browser.returncode == 0 and 'id="fixture">fixture-ok' in browser.stdout

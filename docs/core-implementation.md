@@ -90,6 +90,42 @@ An exit status of 1 is the expected failure for the configuration tested above. 
 result from this one canary is insufficient to establish the full B06 gate: redirects,
 popups, iframes, WebSockets, DNS and independent target-side logs still require tests.
 
+### Experimental TCP restriction
+
+On Docker Desktop's Linux 6.12 arm64 kernel, Landlock ABI 6 was available after adding
+its three syscalls to the seccomp profile. An experimental child launcher restricted TCP
+connects to the fixture's port before starting sandboxed Chromium. With `--network none`,
+the same fixture loaded and the other loopback TCP canary received no request. Using the
+unmodified seccomp profile, the launcher failed closed and Chromium did not load the fixture.
+
+For this experiment only, derive a profile from the verified Playwright profile above:
+
+```sh
+python - <<'PY'
+import json
+from pathlib import Path
+profile = json.loads(Path('/tmp/uwa-seccomp.json').read_text())
+profile['syscalls'].append({'names': ['landlock_create_ruleset', 'landlock_add_rule',
+    'landlock_restrict_self'], 'action': 'SCMP_ACT_ALLOW', 'args': [], 'includes': {}, 'excludes': {}})
+profile['syscalls'].append({'names': ['clone3'], 'action': 'SCMP_ACT_ERRNO',
+    'errnoRet': 38, 'args': [], 'includes': {}, 'excludes': {}})
+Path('/tmp/uwa-seccomp-landlock.json').write_text(json.dumps(profile))
+PY
+docker run --rm --network none --cap-drop ALL --cap-add SYS_CHROOT \
+  --security-opt no-new-privileges --security-opt seccomp=/tmp/uwa-seccomp-landlock.json \
+  -v "$PWD/scripts:/probe:ro" uwa-browser-probe python /probe/browser_isolation_probe.py --landlock
+```
+
+The added `clone3` rule returns ENOSYS so the tested libc can fall back to `clone`.
+This is an experimental profile, not an approved security policy. The
+[Linux Landlock documentation](https://docs.kernel.org/userspace-api/landlock.html)
+specifies TCP port restrictions starting with ABI 4; ABI 6 does not restrict UDP, IP
+addresses or Unix sockets. A port rule is not an origin rule. The launcher must not be
+used as a general browser worker or with a network-enabled container; other addresses
+on the allowed port, UDP, DNS, redirects, frames, popups and WebSockets need independent
+controls and tests. Only Linux x86_64 and arm64 are recognized; unsupported platforms,
+kernels or blocked syscalls must fail closed. Phase 0's egress gate remains unpassed.
+
 ## Scope and limitations
 
 - Immutable task/proposal contracts and explicit transitions, one fixed action per scenario.
