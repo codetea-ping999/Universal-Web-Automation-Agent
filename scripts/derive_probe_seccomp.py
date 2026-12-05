@@ -21,11 +21,14 @@ def main():
     if hashlib.sha256(raw).hexdigest() != PROFILE_SHA256:
         parser.error("unexpected source profile hash")
     profile = json.loads(raw)
-    candidates = [entry for entry in profile["syscalls"] if "socket" in entry.get("names", [])
-                  and entry.get("action") == "SCMP_ACT_ALLOW" and not entry.get("args")]
-    if len(candidates) != 1:
-        parser.error("unexpected source socket rule")
-    candidates[0]["names"].remove("socket")
+    # io_uring can create sockets without invoking socket(2); legacy socketcall
+    # bypasses argument filters. Neither is needed for this probe.
+    for name in ("socket", "socketcall", "io_uring_setup", "io_uring_enter", "io_uring_register"):
+        candidates = [entry for entry in profile["syscalls"] if name in entry.get("names", [])
+                      and entry.get("action") == "SCMP_ACT_ALLOW" and not entry.get("args")]
+        if len(candidates) != 1:
+            parser.error("unexpected source syscall rule")
+        candidates[0]["names"].remove(name)
     profile["syscalls"].extend([
         rule(["landlock_create_ruleset", "landlock_add_rule", "landlock_restrict_self"],
              "SCMP_ACT_ALLOW"),

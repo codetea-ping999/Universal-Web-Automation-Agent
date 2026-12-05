@@ -9,7 +9,9 @@ from scripts import derive_probe_seccomp as derive
 
 def source_profile(tmp_path, monkeypatch):
     path = tmp_path / "source.json"
-    raw = json.dumps({"syscalls": [{"names": ["socket", "read"], "action": "SCMP_ACT_ALLOW", "args": []}]}).encode()
+    raw = json.dumps({"syscalls": [{"names": ["socket", "socketcall", "io_uring_setup",
+                                                  "io_uring_enter", "io_uring_register", "read"],
+                                      "action": "SCMP_ACT_ALLOW", "args": []}]}).encode()
     path.write_bytes(raw)
     monkeypatch.setattr(derive, "PROFILE_SHA256", hashlib.sha256(raw).hexdigest())
     return path
@@ -24,6 +26,7 @@ def test_derive_limits_socket_rules_and_preserves_source(tmp_path, monkeypatch):
     profile = json.loads(output.read_text())
     rules = profile["syscalls"]
     assert "socket" not in rules[0]["names"] and "read" in rules[0]["names"]
+    assert not {"socketcall", "io_uring_setup", "io_uring_enter", "io_uring_register"} & set(rules[0]["names"])
     socket_rules = [r for r in rules if r["names"] == ["socket"]]
     assert len(socket_rules) == 3
     assert all(r["args"] for r in socket_rules)

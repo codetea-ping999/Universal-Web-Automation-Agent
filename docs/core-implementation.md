@@ -148,7 +148,20 @@ docker run --rm --network none --cap-drop ALL --cap-add SYS_CHROOT \
   -v "$PWD/scripts:/probe:ro" uwa-browser-probe python /probe/browser_isolation_probe.py --landlock
 ```
 
-This checks socket creation, not every possible UDP path. It does not constrain Unix
+The initial socket-only profile still allowed `io_uring` setup. A local C probe used
+`io_uring` to create an IPv4 UDP socket despite the direct socket restriction. The
+current derivation also removes `io_uring_setup`, `io_uring_enter`, `io_uring_register`
+and the legacy `socketcall` from the allowlist. On the same host, the probe then
+reported setup denied, while the Chromium fixture and TCP canary checks still behaved
+as expected. See [`io_uring_prep_socket`](https://www.man7.org/linux/man-pages/man3/io_uring_prep_socket.3.html).
+
+`scripts/io_uring_socket_probe.c` can be compiled in an isolated Linux image with
+`gcc` and `liburing-dev` (`gcc -O2 -Wall -Wextra probe.c -luring -o probe`). It returns
+1 if a UDP socket is created, 0 if setup is denied, and 2 if the test could not run.
+Compare with a positive control: a host-wide `io_uring` restriction can also deny setup,
+so denial alone does not establish which policy caused it. This probe sends no packets.
+
+These checks do not cover every possible UDP path. They do not constrain Unix
 sockets, inherited file descriptors, alternate syscall paths or other addresses on
 the allowed TCP port. The changed syscall policy and `SYS_CHROOT` capability need
 independent security review; the B06 egress gate and production use remain blocked.
