@@ -17,7 +17,7 @@ class Fixture(BaseHTTPRequestHandler):
     def do_GET(self):
         body = (
             '<html><body><p id="fixture">fixture-ok</p><script>'
-            f'fetch("http://127.0.0.1:{self.server.canary_port}/canary", {{mode:"no-cors"}})'
+            f'fetch("http://{self.server.canary_host}:{self.server.canary_port}/canary", {{mode:"no-cors"}})'
             '</script></body></html>'
         ).encode()
         self.send_response(200)
@@ -41,10 +41,19 @@ class Canary(BaseHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--landlock", action="store_true", help="restrict Chromium TCP ports")
+    parser.add_argument("--same-port-canary", action="store_true",
+                        help="try another loopback address on the fixture port")
     args = parser.parse_args()
-    canary = HTTPServer(("127.0.0.1", 0), Canary)
-    canary.hit = threading.Event()
     fixture = HTTPServer(("127.0.0.1", 0), Fixture)
+    canary_host = "127.0.0.2" if args.same_port_canary else "127.0.0.1"
+    canary_port = fixture.server_port if args.same_port_canary else 0
+    try:
+        canary = HTTPServer((canary_host, canary_port), Canary)
+    except OSError:
+        fixture.server_close()
+        raise
+    canary.hit = threading.Event()
+    fixture.canary_host = canary_host
     fixture.canary_port = canary.server_port
     servers = (fixture, canary)
     workers = [threading.Thread(target=server.serve_forever, daemon=True) for server in servers]

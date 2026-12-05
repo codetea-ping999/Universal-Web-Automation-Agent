@@ -126,6 +126,21 @@ on the allowed port, UDP, DNS, redirects, frames, popups and WebSockets need ind
 controls and tests. Only Linux x86_64 and arm64 are recognized; unsupported platforms,
 kernels or blocked syscalls must fail closed. Phase 0's egress gate remains unpassed.
 
+The `--same-port-canary` option binds the fixture to `127.0.0.1` and a forbidden
+canary to `127.0.0.2` on the same TCP port. On the tested Linux arm64 container,
+Chromium reached that canary despite Landlock and `--network none`; the probe returned
+1. This confirms that the port-only rule cannot enforce a unique origin:
+
+```sh
+docker run --rm --network none --cap-drop ALL --cap-add SYS_CHROOT \
+  --security-opt no-new-privileges --security-opt seccomp=/tmp/uwa-seccomp-stream-only.json \
+  -v "$PWD/scripts:/probe:ro" uwa-browser-probe python /probe/browser_isolation_probe.py \
+  --landlock --same-port-canary
+```
+
+Do not treat loopback or `--network none` as an origin allowlist. An independently
+enforced address-and-port boundary is required before a real browser worker is enabled.
+
 ### Experimental UDP socket restriction
 
 An additional seccomp experiment removed the unrestricted `socket` rule and allowed
