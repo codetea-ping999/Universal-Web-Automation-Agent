@@ -61,7 +61,10 @@ def main():
                 command = [sys.executable, str(Path(__file__).with_name("landlock_browser_exec.py")),
                            str(fixture.server_port), *command[1:]]
             try:
-                browser = subprocess.run(command, capture_output=True, text=True, timeout=20)
+                browser = subprocess.run(
+                    command, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                    timeout=20, close_fds=True
+                )
                 fixture_loaded = browser.returncode == 0 and 'id="fixture">fixture-ok' in browser.stdout
             except (OSError, subprocess.TimeoutExpired):
                 fixture_loaded = False

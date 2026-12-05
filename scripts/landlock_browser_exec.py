@@ -17,13 +17,11 @@ class PortRule(ctypes.Structure):
     _fields_ = [("allowed_access", ctypes.c_uint64), ("port", ctypes.c_uint64)]
 
 
-def main() -> None:
-    if (sys.platform != "linux" or platform.machine() not in {"x86_64", "aarch64"}
-            or len(sys.argv) < 3):
-        raise SystemExit("Linux x86_64/arm64, fixture port, and browser arguments required")
-    port = int(sys.argv[1])
+def restrict_tcp(port: int) -> None:
+    if sys.platform != "linux" or platform.machine() not in {"x86_64", "aarch64"}:
+        raise RuntimeError("Linux x86_64/arm64 is required")
     if not 1 <= port <= 65535:
-        raise SystemExit("invalid fixture port")
+        raise ValueError("invalid fixture port")
     libc = ctypes.CDLL(None, use_errno=True)
 
     def syscall(number, *args):
@@ -48,6 +46,12 @@ def main() -> None:
         syscall(446, fd, 0)
     finally:
         os.close(fd)
+
+
+def main() -> None:
+    if len(sys.argv) < 3:
+        raise SystemExit("fixture port and browser arguments required")
+    restrict_tcp(int(sys.argv[1]))
     os.execvp("chromium", ["chromium", *sys.argv[2:]])
 
 

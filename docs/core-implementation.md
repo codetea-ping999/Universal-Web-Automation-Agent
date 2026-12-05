@@ -166,6 +166,25 @@ sockets, inherited file descriptors, alternate syscall paths or other addresses 
 the allowed TCP port. The changed syscall policy and `SYS_CHROOT` capability need
 independent security review; the B06 egress gate and production use remain blocked.
 
+### Inherited connection probe
+
+On the same Linux arm64 configuration, `scripts/inherited_socket_probe.py` opened a
+TCP connection to a non-fixture loopback port before applying Landlock. When that
+socket was explicitly passed to the child, the child sent data after restriction and
+the receiving canary observed it. With `close_fds=True` and no explicitly passed
+socket, the child found the descriptor closed and the canary received no data:
+
+```sh
+docker run --rm --network none --cap-drop ALL --cap-add SYS_CHROOT \
+  --security-opt no-new-privileges --security-opt seccomp=/tmp/uwa-seccomp-stream-only.json \
+  -v "$PWD/scripts:/probe:ro" uwa-browser-probe python /probe/inherited_socket_probe.py
+```
+
+The browser probe now explicitly uses `close_fds=True`, detached standard input, and
+captured stdout/stderr. This verifies one inherited TCP socket scenario only; it is not
+a complete FD, Unix-socket or worker isolation policy. Do not pass sensitive descriptors
+to a future worker without a separate security design and verification.
+
 ## Scope and limitations
 
 - Immutable task/proposal contracts and explicit transitions, one fixed action per scenario.
