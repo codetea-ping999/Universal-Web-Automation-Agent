@@ -250,6 +250,9 @@ to a future worker without a separate security design and verification.
 - Atomically commit the action digest and EXECUTING state before the synthetic side effect. Record the
   action's return before verification. A missing return record means unknown outcome, never automatic retry;
   a return record is not proof of an external effect.
+- A test-only HTTP fixture posts once to a loopback mock server that accepts the body and disconnects
+  without replying; the runner records an unknown outcome and requires reconciliation. This exercises
+  the runner with a real socket, not the unimplemented browser adapter or external services.
 - Persist the fixture verifier's pass/fail result with the matching returned action and terminal
   state in one transaction. A verifier or storage failure stops in NEEDS_RECONCILIATION;
   passing the synthetic verifier does not prove an external side effect.

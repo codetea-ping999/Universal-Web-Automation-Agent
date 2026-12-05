@@ -1,7 +1,11 @@
 from dataclasses import replace
+from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import socket
 import sqlite3
 import sys
+from threading import Thread
 import pytest
 
 from uwa.cli import main
@@ -454,6 +458,44 @@ def test_uncertain_write_never_retried(store):
     assert store.db.execute("SELECT completed_at FROM action_receipts WHERE run_id=?", (rid,)).fetchone() == (None,)
     assert "canary-secret" not in repr(store.db.execute("SELECT * FROM action_receipts").fetchall())
     assert store.actions(rid)[0]["status"] == "outcome_unknown"
+
+
+def test_mock_server_receives_once_when_connection_drops_after_acceptance(store):
+    received = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self):
+            received.append(self.rfile.read(int(self.headers["Content-Length"])))
+            self.connection.shutdown(socket.SHUT_RDWR)
+            self.connection.close()
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    class DisconnectFixture(Fixture):
+        def execute(self, proposal):
+            conn = HTTPConnection("127.0.0.1", server.server_port, timeout=3)
+            try:
+                conn.request("POST", "/submit", body=proposal.value.encode())
+                return conn.getresponse().read()
+            finally:
+                conn.close()
+
+    try:
+        rid = run(store, write_spec(), fixture=DisconnectFixture(write_spec()),
+                  confirm=lambda proposal: True)
+        assert received == [b"demo"]
+        assert store.state(rid) == State.NEEDS_RECONCILIATION
+        assert store.actions(rid)[0]["status"] == "outcome_unknown"
+        assert store.events(rid).count("EXECUTING") == 1
+    finally:
+        server.shutdown()
+        thread.join(timeout=3)
+        server.server_close()
 
 
 def test_failed_intent_write_prevents_execution(store, monkeypatch):
