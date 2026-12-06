@@ -1,6 +1,7 @@
 """Local CLI for fixture-only execution."""
 import argparse
 import json
+import sys
 from .domain import ActionKind, Mode, State, TaskSpec
 from .runner import run
 from .storage import Store
@@ -35,12 +36,14 @@ def main():
         if args.command == "run":
             spec = TaskSpec(args.scenario, Mode.APPROVED_WRITE if args.allow_write else Mode.READ_ONLY)
             def confirm(proposal):
-                print(f"Fixture only: {proposal.kind.value} {proposal.origin} {proposal.target} {proposal.value}")
-                print(f"Expected effect: {expected_effect(proposal)}")
-                try:
-                    return input("Type APPROVE to submit: ") == "APPROVE"
-                except EOFError:
-                    return False
+                print(
+                    f"Fixture only: {proposal.kind.value} {proposal.origin} "
+                    f"{proposal.target} {proposal.value}",
+                    file=sys.stderr,
+                )
+                print(f"Expected effect: {expected_effect(proposal)}", file=sys.stderr)
+                print("Type APPROVE to submit: ", end="", file=sys.stderr, flush=True)
+                return sys.stdin.readline().rstrip("\r\n") == "APPROVE"
 
             def preview(proposal, decision):
                 preview_data.update(

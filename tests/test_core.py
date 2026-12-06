@@ -248,14 +248,18 @@ def test_cli_returns_verified_fixture_rows(monkeypatch, capsys):
 def test_cli_explains_effect_before_requesting_approval(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", ["uwa", "run", "--scenario", "approved-form", "--allow-write"])
 
-    def confirm(prompt):
-        shown = capsys.readouterr().out
+    def confirm():
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        shown = captured.err
         assert "submit http://fixture.invalid submit demo" in shown
         assert "Expected effect: Record one synthetic submission" in shown
-        assert prompt == "Type APPROVE to submit: "
-        return "APPROVE"
+        assert shown.endswith("Type APPROVE to submit: ")
+        return "APPROVE\n"
 
-    monkeypatch.setattr("builtins.input", confirm)
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(readline=confirm))
     assert main() == 0
     assert json.loads(capsys.readouterr().out)["state"] == "SUCCEEDED"
 
