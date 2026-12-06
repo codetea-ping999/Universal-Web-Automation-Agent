@@ -103,10 +103,10 @@ def run(store: Store, spec: TaskSpec, *, dry_run: bool = False,
         store.record_verification(proposal, verified)
         if verified and result_sink is not None:
             result_sink(proposal, result)
-    except Exception:
+    except (Exception, KeyboardInterrupt) as exc:
         state = store.state(run_id)
         if state in {State.EXECUTING, State.VERIFYING}:
             step(State.NEEDS_RECONCILIATION)
         elif state not in TERMINAL:
-            step(State.FAILED)
+            step(State.CANCELLED if isinstance(exc, KeyboardInterrupt) else State.FAILED)
     return run_id

@@ -682,3 +682,24 @@ def test_cli_recovers_only_selected_abandoned_run_without_replay(tmp_path, monke
         assert store.events("run").count("NEEDS_RECONCILIATION") == 1
     finally:
         store.close()
+
+
+@pytest.mark.parametrize("during_action", [False, True])
+def test_keyboard_interrupt_records_terminal_state(store, during_action):
+    class InterruptedFixture(Fixture):
+        def execute(self, proposal):
+            super().execute(proposal)
+            raise KeyboardInterrupt
+
+    def confirm(proposal):
+        if not during_action:
+            raise KeyboardInterrupt
+        return True
+
+    spec = write_spec()
+    fixture = InterruptedFixture(spec)
+    rid = run(store, spec, fixture=fixture, confirm=confirm)
+    expected = State.NEEDS_RECONCILIATION if during_action else State.CANCELLED
+    assert store.state(rid) == expected
+    assert store.events(rid)[-1] == expected.value
+    assert fixture.submissions == (["demo"] if during_action else [])
